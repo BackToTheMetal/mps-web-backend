@@ -13,7 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-public final class RepositoryController implements RepositoriesApi {
+public class RepositoryController implements RepositoriesApi {
     private final RepositoryService repositories;
 
     public RepositoryController(RepositoryService repositories) {

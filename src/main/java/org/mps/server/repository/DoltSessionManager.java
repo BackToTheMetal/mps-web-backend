@@ -18,7 +18,7 @@ import org.mps.server.model.UnavailableException;
 import org.springframework.stereotype.Component;
 
 @Component
-public final class DoltSessionManager implements AutoCloseable {
+public class DoltSessionManager implements AutoCloseable {
     public static final String MAIN_BRANCH = "main";
     private final HikariDataSource pool;
     private final String database;

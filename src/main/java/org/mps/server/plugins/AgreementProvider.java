@@ -27,7 +27,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 @ConditionalOnExpression("!'${mps.server.agreement-home:}'.isBlank()")
-public final class AgreementProvider implements LanguageProvider {
+public class AgreementProvider implements LanguageProvider {
     public static final String ID = "agreement";
     private static final String AGREEMENT = "jetbrains.mps.samples.agreementLanguage";
     private static final String FORMULA = "jetbrains.mps.samples.formulaLanguage";

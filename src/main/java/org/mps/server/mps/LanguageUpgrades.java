@@ -13,7 +13,7 @@ import org.mps.server.model.ValidationException;
 import org.springframework.stereotype.Component;
 
 @Component
-public final class LanguageUpgrades {
+public class LanguageUpgrades {
     public record Step(
             String provider,
             int from,

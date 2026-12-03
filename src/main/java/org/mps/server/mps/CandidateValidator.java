@@ -18,7 +18,7 @@ import org.mps.server.model.ModelInfo;
 import org.springframework.stereotype.Component;
 
 @Component
-public final class CandidateValidator {
+public class CandidateValidator {
     private final MpsRuntime runtime;
 
     public CandidateValidator(MpsRuntime runtime) {

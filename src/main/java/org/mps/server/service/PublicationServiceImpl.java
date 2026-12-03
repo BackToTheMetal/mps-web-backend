@@ -41,7 +41,7 @@ import org.mps.server.rest.dto.UpgradeStepDto;
 import org.springframework.stereotype.Service;
 
 @Service
-public final class PublicationServiceImpl implements PublicationService {
+public class PublicationServiceImpl implements PublicationService {
     private record CommitReceiptPayload(
             CommitInfo commit,
             WorkingCopyState state) {

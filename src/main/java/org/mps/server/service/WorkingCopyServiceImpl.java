@@ -45,7 +45,7 @@ import org.mps.server.rest.dto.StateDto;
 import org.springframework.stereotype.Service;
 
 @Service
-public final class WorkingCopyServiceImpl implements WorkingCopyService {
+public class WorkingCopyServiceImpl implements WorkingCopyService {
     private static final int CACHED_BRANCHES = 64;
 
     private record EditRequest(

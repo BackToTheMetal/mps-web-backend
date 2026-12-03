@@ -4,7 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
 
-public final class BlockSnapshots {
+public class BlockSnapshots {
     private final BlockLayout layout;
 
     public record EncodedRoot(

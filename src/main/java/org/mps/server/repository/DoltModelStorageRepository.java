@@ -47,7 +47,7 @@ import org.mps.server.model.WorkingCopyState;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public final class DoltModelStorageRepository implements ModelStorageRepository {
+public class DoltModelStorageRepository implements ModelStorageRepository {
     private static final String AUTHOR = "MPS Model Server <mps-server@localhost>";
     private static final int PARAM_BATCH = 256;
     private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() {

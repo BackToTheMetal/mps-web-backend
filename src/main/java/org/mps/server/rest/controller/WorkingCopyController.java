@@ -30,7 +30,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-public final class WorkingCopyController implements WorkingCopyApi {
+public class WorkingCopyController implements WorkingCopyApi {
     private final ModelViewService views;
     private final WorkingCopyService workingCopies;
     private final PublicationService publications;

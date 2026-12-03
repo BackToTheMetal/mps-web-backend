@@ -35,7 +35,7 @@ import org.mps.server.rest.dto.RepositoryDto;
 import org.springframework.stereotype.Service;
 
 @Service
-public final class RepositoryServiceImpl implements RepositoryService {
+public class RepositoryServiceImpl implements RepositoryService {
     private final ModelStorageRepository store;
     private final MpsRuntime runtime;
     private final CandidateValidator validator;

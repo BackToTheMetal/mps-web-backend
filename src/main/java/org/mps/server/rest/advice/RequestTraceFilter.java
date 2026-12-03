@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
-public final class RequestTraceFilter extends OncePerRequestFilter {
+public class RequestTraceFilter extends OncePerRequestFilter {
     public static final String REQUEST_ID = "mps.requestId";
     private static final int BODY_LIMIT = 32 * 1024 * 1024;
 

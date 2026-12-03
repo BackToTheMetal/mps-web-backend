@@ -38,7 +38,7 @@ import org.mps.server.rest.dto.TargetChoiceDto;
 import org.springframework.stereotype.Service;
 
 @Service
-public final class ModelViewServiceImpl implements ModelViewService {
+public class ModelViewServiceImpl implements ModelViewService {
     private static final int IMMUTABLE_CACHE_CAPACITY = 4;
 
     private record CommitCacheKey(

@@ -39,7 +39,7 @@ import org.mps.server.rest.dto.TargetDto;
 import org.springframework.stereotype.Component;
 
 @Component
-public final class NodeEditing {
+public class NodeEditing {
     private final MpsRuntime runtime;
 
     public NodeEditing(MpsRuntime runtime) {

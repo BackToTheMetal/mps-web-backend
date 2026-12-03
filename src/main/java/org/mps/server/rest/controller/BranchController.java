@@ -21,7 +21,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-public final class BranchController implements BranchesApi {
+public class BranchController implements BranchesApi {
     private final RepositoryService repositories;
     private final ModelViewService views;
     private final PublicationService publications;

@@ -18,7 +18,7 @@ import org.mps.server.rest.dto.LanguageReleaseDto;
 import org.springframework.stereotype.Service;
 
 @Service
-public final class ServerInfoServiceImpl implements ServerInfoService {
+public class ServerInfoServiceImpl implements ServerInfoService {
     private static final String BACKEND = "dolt";
 
     private record ProfileEntry(

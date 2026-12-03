@@ -15,7 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-public final class CommitController implements CommitsApi {
+public class CommitController implements CommitsApi {
     private final RepositoryService repositories;
     private final ModelViewService views;
 

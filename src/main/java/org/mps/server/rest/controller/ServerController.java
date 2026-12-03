@@ -13,7 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-public final class ServerController implements ServerApi {
+public class ServerController implements ServerApi {
     private final ServerInfoService serverInfo;
     private final HttpServletRequest request;
 
