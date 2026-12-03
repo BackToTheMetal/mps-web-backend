@@ -11,6 +11,10 @@ function fn() {
     baseUrl: baseUrl,
     repoId: repoId,
     mainHead: mainHead,
-    uuid: function() { return java.util.UUID.randomUUID() + ''; }
+    uuid: function() { return java.util.UUID.randomUUID() + ''; },
+    enc: function(value) { return encodeURIComponent(value); },
+    branchUrl: function(branch, suffix) {
+      return baseUrl + '/api/repositories/' + encodeURIComponent(repoId) + '/branches/' + encodeURIComponent(branch) + (suffix || '');
+    }
   };
 }

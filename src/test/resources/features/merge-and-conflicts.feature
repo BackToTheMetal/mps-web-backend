@@ -14,7 +14,7 @@ Feature: Dolt Three-Way Branch Merge and Conflict Reporting
     Then status 200
 
   Scenario: Merges independent root folder changes cleanly, detects already-merged, and reports conflicts
-    Given path '/api/repositories', repoId, 'branches', targetBranch, 'working-copy', 'repository-snapshot'
+    Given url branchUrl(targetBranch, '/working-copy/repository-snapshot')
     When method GET
     Then status 200
     * def roots = response.models[0].roots
@@ -25,38 +25,38 @@ Feature: Dolt Three-Way Branch Merge and Conflict Reporting
     * def targetState0 = response.state
 
     # Target edits rootA and commits
-    Given path '/api/repositories', repoId, 'branches', targetBranch, 'working-copy', 'models', modelId, 'edits'
+    Given url branchUrl(targetBranch, '/working-copy/models/' + enc(modelId) + '/edits')
     And request { id: '#(uuid())', epoch: '#(targetState0.epoch)', revision: '#(targetState0.revision)', head: '#(targetState0.head)', allowRebase: false, edits: [{ kind: 'folder', node: '#(rootA)', folder: 'Merge/TargetA' }] }
     When method POST
     Then status 200
     * def targetState1 = response.state
 
-    Given path '/api/repositories', repoId, 'branches', targetBranch, 'working-copy', 'commit'
+    Given url branchUrl(targetBranch, '/working-copy/commit')
     And request { epoch: '#(targetState1.epoch)', revision: '#(targetState1.revision)', head: '#(targetState1.head)', message: 'Target moves rootA' }
     When method POST
     Then status 200
     * def targetCommitted = response
 
     # Source edits rootB and commits
-    Given path '/api/repositories', repoId, 'branches', sourceBranch, 'working-copy'
+    Given url branchUrl(sourceBranch, '/working-copy')
     When method GET
     Then status 200
     * def sourceState0 = response
 
-    Given path '/api/repositories', repoId, 'branches', sourceBranch, 'working-copy', 'models', modelId, 'edits'
+    Given url branchUrl(sourceBranch, '/working-copy/models/' + enc(modelId) + '/edits')
     And request { id: '#(uuid())', epoch: '#(sourceState0.epoch)', revision: '#(sourceState0.revision)', head: '#(sourceState0.head)', allowRebase: false, edits: [{ kind: 'folder', node: '#(rootB)', folder: 'Merge/SourceB' }] }
     When method POST
     Then status 200
     * def sourceState1 = response.state
 
-    Given path '/api/repositories', repoId, 'branches', sourceBranch, 'working-copy', 'commit'
+    Given url branchUrl(sourceBranch, '/working-copy/commit')
     And request { epoch: '#(sourceState1.epoch)', revision: '#(sourceState1.revision)', head: '#(sourceState1.head)', message: 'Source moves rootB' }
     When method POST
     Then status 200
     * def sourceCommitted = response
 
     # Clean two-parent merge
-    Given path '/api/repositories', repoId, 'branches', targetBranch, 'merge'
+    Given url branchUrl(targetBranch, '/merge')
     And request { epoch: '#(targetCommitted.state.epoch)', revision: '#(targetCommitted.state.revision)', head: '#(targetCommitted.state.head)', source: '#(sourceBranch)', sourceHead: '#(sourceCommitted.commit.id)', message: 'Merge source into target', requestId: '#(uuid())' }
     When method POST
     Then status 200
@@ -65,7 +65,7 @@ Feature: Dolt Three-Way Branch Merge and Conflict Reporting
     * def mergedState = response.state
 
     # Repeated merge reports already-merged
-    Given path '/api/repositories', repoId, 'branches', targetBranch, 'merge'
+    Given url branchUrl(targetBranch, '/merge')
     And request { epoch: '#(mergedState.epoch)', revision: '#(mergedState.revision)', head: '#(mergedState.head)', source: '#(sourceBranch)', sourceHead: '#(sourceCommitted.commit.id)', message: 'Repeat merge' }
     When method POST
     Then status 200

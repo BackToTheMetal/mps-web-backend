@@ -42,12 +42,12 @@ Feature: Repository and Branch Lifecycle API
     Then status 200
     And match response == { id: 'feature/karate-fork', name: 'feature/karate-fork', head: '#(mainHead)' }
 
-    Given path '/api/repositories', repoId, 'branches', 'feature/karate-fork'
+    Given url branchUrl('feature/karate-fork')
     And param head = mainHead
     When method DELETE
     Then status 200
     And match response == { deleted: true }
 
-    Given path '/api/repositories', repoId, 'branches', 'feature/karate-fork', 'working-copy'
+    Given url branchUrl('feature/karate-fork', '/working-copy')
     When method GET
     Then status 404
