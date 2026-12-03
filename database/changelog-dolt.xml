@@ -48,10 +48,6 @@
       </column>
     </createTable>
 
-    <addUniqueConstraint tableName="catalog_branch"
-                         columnNames="repo_id, name"
-                         constraintName="catalog_branch_repo_name_key"/>
-
     <createTable tableName="draft_feed" ifNotExists="true">
       <column name="repo_id" type="CHAR(36)">
         <constraints primaryKey="true" nullable="false"/>
@@ -109,6 +105,12 @@
     <modifySql dbms="mysql">
       <append value=" COLLATE utf8mb4_bin"/>
     </modifySql>
+  </changeSet>
+
+  <changeSet id="001a-catalog-branch-unique-name" author="mps-server" dbms="mysql" objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+    <addUniqueConstraint tableName="catalog_branch"
+                         columnNames="repo_id, name"
+                         constraintName="catalog_branch_repo_name_key"/>
   </changeSet>
 
   <changeSet id="002-create-dolt-versioned-tables" author="mps-server" dbms="mysql">
