@@ -1,0 +1,36 @@
+server:
+  address: 127.0.0.1
+  port: 8080
+  tomcat:
+    accept-count: 512
+  error:
+    include-message: never
+
+spring:
+  application:
+    name: mps-web-backend
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    deserialization:
+      fail-on-trailing-tokens: true
+  web:
+    resources:
+      add-mappings: false
+
+mps:
+  server:
+    database-url: jdbc:mysql://127.0.0.1:3307/mps_web_backend?sessionVariables=dolt_transaction_commit=0
+    database-user: root
+    database-password: ""
+    dolt-database: mps_web_backend
+    pool-size: 16
+    pool-timeout-ms: 5000
+    block-bytes: 1024
+    agreement-home: ${AGREEMENT_HOME:}
+    plugin-directory: ""
+    editor-origin: ""
+    editor-web-home: ""
+    experiment-file: ""
+    experiment-id: ""

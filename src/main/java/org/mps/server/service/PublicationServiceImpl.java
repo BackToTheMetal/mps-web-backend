@@ -1,0 +1,294 @@
+package org.mps.server.service;
+
+import static org.mps.server.model.ValidationSupport.*;
+import static org.mps.server.service.CheckoutSupport.*;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+import org.mps.server.model.AstNode;
+import org.mps.server.model.AstRoot;
+import org.mps.server.model.BlockSnapshots;
+import org.mps.server.model.BranchCheckout;
+import org.mps.server.model.BranchKey;
+import org.mps.server.model.CommitInfo;
+import org.mps.server.model.ConflictException;
+import org.mps.server.model.InvalidInputException;
+import org.mps.server.model.Manifest;
+import org.mps.server.model.MergeConflict;
+import org.mps.server.model.ProjectBatch;
+import org.mps.server.model.RootData;
+import org.mps.server.model.RootKey;
+import org.mps.server.model.ValidationException;
+import org.mps.server.model.WorkingCopyState;
+import org.mps.server.mps.CandidateValidator;
+import org.mps.server.mps.LanguageUpgrades;
+import org.mps.server.mps.MpsRuntime;
+import org.mps.server.repository.DoltModelStorageRepository;
+import org.mps.server.repository.ModelStorageRepository;
+import org.mps.server.rest.dto.CommitRequestDto;
+import org.mps.server.rest.dto.MergeRequestDto;
+import org.mps.server.rest.dto.MergedDto;
+import org.mps.server.rest.dto.PublishedDto;
+import org.mps.server.rest.dto.UpgradePreviewDto;
+import org.mps.server.rest.dto.UpgradeRequestDto;
+import org.mps.server.rest.dto.UpgradeResultDto;
+import org.mps.server.rest.dto.UpgradeStepDto;
+import org.springframework.stereotype.Service;
+
+@Service
+public final class PublicationServiceImpl implements PublicationService {
+    private record CommitReceiptPayload(
+            CommitInfo commit,
+            WorkingCopyState state) {
+    }
+
+    private record UpgradeReceiptPayload(
+            CommitInfo commit,
+            WorkingCopyState state,
+            List<LanguageUpgrades.Step> steps,
+            List<String> models) {
+    }
+
+    private record UpgradePlan(
+            BlockSnapshots.Encoded encoded,
+            List<LanguageUpgrades.Step> steps,
+            List<String> models,
+            int changedRoots) {
+    }
+
+    private final ModelStorageRepository store;
+    private final CandidateValidator validator;
+    private final MpsRuntime runtime;
+    private final LanguageUpgrades upgrades;
+    private final BlockSnapshots blocks;
+    private final WorkingCopyService workingCopies;
+
+    public PublicationServiceImpl(ModelStorageRepository store, CandidateValidator validator, MpsRuntime runtime, LanguageUpgrades upgrades, BlockSnapshots blocks,
+            WorkingCopyService workingCopies) {
+        this.store = store;
+        this.validator = validator;
+        this.runtime = runtime;
+        this.upgrades = upgrades;
+        this.blocks = blocks;
+        this.workingCopies = workingCopies;
+    }
+
+    @Override
+    public PublishedDto commit(String repo, String branch, CommitRequestDto request) {
+        final String repoId = uuid(repo, "repository ID");
+        final var key = new BranchKey(repoId, branch);
+        final String id = request.getRequestId() == null ? null : uuid(request.getRequestId(), "request ID");
+        final String fingerprint = fingerprint(request);
+
+        final var replayed = replay(store, key, "commit", id, fingerprint, CommitReceiptPayload.class);
+        if (replayed.isPresent()) {
+            return new PublishedDto(DtoConverter.toDto(replayed.get().commit()), DtoConverter.toDto(replayed.get().state()));
+        }
+
+        final var copy = store.requireCheckout(key);
+        expect(copy, request.getEpoch(), request.getRevision(), request.getHead());
+        if (copy.state().pendingEdits() == 0) {
+            throw new ConflictException("There are no pending changes to commit.");
+        }
+
+        final Manifest workingManifest = store.readWorkingManifest(key);
+        final Map<RootKey, AstRoot> roots = store.readAllWorkingRoots(key);
+        final var diagnostics = runtime.write(() -> {
+            try (final var view = runtime.restore(workingManifest.models(), roots)) {
+                return validator.validate(view);
+            }
+        });
+        if (!diagnostics.isEmpty()) {
+            throw new ValidationException(diagnostics);
+        }
+
+        final CommitInfo commit = newCommit(request.getMessage().strip(), Math.toIntExact(copy.state().pendingEdits()), List.of(copy.state().head()));
+        final BranchCheckout next = published(copy, commit.id());
+        final var payload = new CommitReceiptPayload(commit, next.state());
+        final var feed = new ProjectBatch(null, next.state(), List.of(), List.of(), List.of());
+
+        try {
+            store.commitWorkingCopy(copy, next, commit, receipt("commit", id, fingerprint, payload), feed);
+            workingCopies.invalidateBranch(key);
+            return new PublishedDto(DtoConverter.toDto(commit), DtoConverter.toDto(next.state()));
+        } catch (ConflictException conflict) {
+            final var retryReplay = replay(store, key, "commit", id, fingerprint, CommitReceiptPayload.class);
+            if (retryReplay.isPresent()) {
+                return new PublishedDto(DtoConverter.toDto(retryReplay.get().commit()), DtoConverter.toDto(retryReplay.get().state()));
+            }
+            throw conflict;
+        }
+    }
+
+    @Override
+    public MergedDto merge(String repo, String branch, MergeRequestDto request) {
+        final String repoId = uuid(repo, "repository ID");
+        final var key = new BranchKey(repoId, branch);
+        final String id = request.getRequestId() == null ? null : uuid(request.getRequestId(), "request ID");
+        final String fingerprint = fingerprint(request);
+
+        final var replayed = replay(store, key, "merge", id, fingerprint, DoltModelStorageRepository.MergedReceiptPayload.class);
+        if (replayed.isPresent()) {
+            final var r = replayed.get();
+            return new MergedDto(DtoConverter.toDto(r.commit()), DtoConverter.toDto(r.state()), DtoConverter.toDto(r.report()));
+        }
+
+        final var copy = store.requireCheckout(key);
+        expect(copy, request.getEpoch(), request.getRevision(), request.getHead());
+        if (copy.state().pendingEdits() != 0) {
+            throw new ConflictException("Commit or discard pending changes on the target branch before merging.");
+        }
+        final var sourceKey = new BranchKey(repoId, request.getSource());
+        if (sourceKey.equals(key)) {
+            throw new InvalidInputException("Choose a different source branch.");
+        }
+        final String sourceHead = uuid(request.getSourceHead(), "source head commit ID");
+        final CommitInfo mergeCommit = newCommit(request.getMessage().strip(), 0, List.of(copy.state().head(), sourceHead));
+        final BranchCheckout next = clean(key, copy.name(), copy.sequence() + 1, mergeCommit.id());
+
+        try {
+            final var outcome = store.mergeBranches(copy, sourceKey, sourceHead, mergeCommit, next, receipt("merge", id, fingerprint, null), this::validateMergedCandidate);
+
+            if (outcome.conflicted()) {
+                final String message = outcome.report().conflicts().isEmpty() ? "Merge conflicted." : outcome.report().conflicts().getFirst().message();
+                throw new ConflictException(message, outcome.report(), outcome.diagnostics());
+            }
+            if (outcome.alreadyMerged()) {
+                return new MergedDto(DtoConverter.toDto(outcome.commit()), DtoConverter.toDto(copy.state()), DtoConverter.toDto(outcome.report()));
+            }
+            workingCopies.invalidateBranch(key);
+            return new MergedDto(DtoConverter.toDto(outcome.commit()), DtoConverter.toDto(outcome.nextCheckout().state()), DtoConverter.toDto(outcome.report()));
+        } catch (ConflictException conflict) {
+            final var retryReplay = replay(store, key, "merge", id, fingerprint, DoltModelStorageRepository.MergedReceiptPayload.class);
+            if (retryReplay.isPresent()) {
+                final var r = retryReplay.get();
+                return new MergedDto(DtoConverter.toDto(r.commit()), DtoConverter.toDto(r.state()), DtoConverter.toDto(r.report()));
+            }
+            throw conflict;
+        }
+    }
+
+    private ModelStorageRepository.MergeCandidate validateMergedCandidate(Manifest manifest, Map<RootKey, Map<String, String>> payloads) {
+        final var roots = new TreeMap<RootKey, AstRoot>();
+        final var conflicts = new ArrayList<MergeConflict>();
+        for (final var key : manifest.keys()) {
+            try {
+                roots.put(key, BlockSnapshots.decode(manifest.root(key), payloads.getOrDefault(key, Map.of())));
+            } catch (IllegalStateException invalid) {
+                conflicts.add(new MergeConflict(key.node(), null, invalid.getMessage(), key.model()));
+            }
+        }
+        final var nodeRoots = rootsByNode(roots, conflicts);
+        if (!conflicts.isEmpty()) {
+            return new ModelStorageRepository.MergeCandidate(manifest, roots, List.copyOf(conflicts), List.of());
+        }
+        return runtime.write(() -> {
+            try (final var view = runtime.restore(manifest.models(), roots)) {
+                final var diagnostics = validator.validate(view);
+                for (final var issue : diagnostics) {
+                    final RootKey root = issue.node() == null ? null : nodeRoots.get(new RootKey(issue.model(), issue.node()));
+                    conflicts.add(new MergeConflict(root == null ? null : root.node(), issue.node(), issue.message(), issue.model()));
+                }
+                final var updated = BlockSnapshots.mutableRoots(manifest);
+                view.capture().forEach((key, root) -> updated.get(key.model()).put(key.node(), new Manifest.RootBlocks(root.summary(), manifest.root(key).blocks())));
+                return new ModelStorageRepository.MergeCandidate(new Manifest(manifest.models(), updated), roots, List.copyOf(conflicts), diagnostics);
+            }
+        });
+    }
+
+    private static Map<RootKey, RootKey> rootsByNode(Map<RootKey, AstRoot> roots, List<MergeConflict> conflicts) {
+        final var result = new HashMap<RootKey, RootKey>();
+        final var pending = new ArrayDeque<AstNode>();
+        roots.forEach((root, data) -> {
+            pending.add(data.tree());
+            while (!pending.isEmpty()) {
+                final var node = pending.removeFirst();
+                final var exists = result.putIfAbsent(new RootKey(root.model(), node.id()), root);
+                if (exists != null) {
+                    final String message = "Merged model contains duplicate node " + node.id() + ".";
+                    conflicts.add(new MergeConflict(root.node(), node.id(), message, root.model()));
+                    if (!exists.equals(root)) {
+                        conflicts.add(new MergeConflict(exists.node(), node.id(), message, root.model()));
+                    }
+                }
+                node.children().forEach(child -> pending.add(child.node()));
+            }
+        });
+        return result;
+    }
+
+    @Override
+    public UpgradePreviewDto previewUpgrade(String repo, String branch, UpgradeRequestDto request) {
+        final String repoId = uuid(repo, "repository ID");
+        final var key = new BranchKey(repoId, branch);
+        final var draft = store.requireCheckout(key);
+        expect(draft, request.getEpoch(), request.getRevision(), request.getHead());
+        final var plan = prepareUpgrade(key, request);
+        final var steps = plan.steps().stream().map(s -> new UpgradeStepDto(s.provider(), s.from(), s.to())).toList();
+        return new UpgradePreviewDto(DtoConverter.toDto(draft.state()), steps, plan.models(), plan.changedRoots());
+    }
+
+    @Override
+    public UpgradeResultDto applyUpgrade(String repo, String branch, UpgradeRequestDto request) {
+        final String repoId = uuid(repo, "repository ID");
+        final var key = new BranchKey(repoId, branch);
+        final String id = request.getRequestId() == null ? null : uuid(request.getRequestId(), "request ID");
+        final String fingerprint = fingerprint(request);
+
+        final var replayed = replay(store, key, "upgrade", id, fingerprint, UpgradeReceiptPayload.class);
+        if (replayed.isPresent()) {
+            final var r = replayed.get();
+            final var steps = r.steps().stream().map(s -> new UpgradeStepDto(s.provider(), s.from(), s.to())).toList();
+            return new UpgradeResultDto(DtoConverter.toDto(r.commit()), DtoConverter.toDto(r.state()), steps, r.models());
+        }
+
+        final var draft = store.requireCheckout(key);
+        expect(draft, request.getEpoch(), request.getRevision(), request.getHead());
+        final var plan = prepareUpgrade(key, request);
+        final String message = request.getMessage() == null || request.getMessage().isBlank() ? "Upgrade " + request.getProvider() + " to release " + request.getVersion()
+                : request.getMessage().strip();
+        final var commit = newCommit(message, plan.changedRoots(), List.of(draft.state().head()));
+        final var next = clean(key, draft.name(), draft.sequence() + 1, commit.id());
+        final var receiptPayload = new UpgradeReceiptPayload(commit, next.state(), plan.steps(), plan.models());
+
+        try {
+            store.upgradeBranch(draft, next, commit, plan.encoded(), receipt("upgrade", id, fingerprint, receiptPayload));
+            workingCopies.invalidateBranch(key);
+            final var steps = plan.steps().stream().map(s -> new UpgradeStepDto(s.provider(), s.from(), s.to())).toList();
+            return new UpgradeResultDto(DtoConverter.toDto(commit), DtoConverter.toDto(next.state()), steps, plan.models());
+        } catch (ConflictException conflict) {
+            final var retryReplay = replay(store, key, "upgrade", id, fingerprint, UpgradeReceiptPayload.class);
+            if (retryReplay.isPresent()) {
+                final var r = retryReplay.get();
+                final var steps = r.steps().stream().map(s -> new UpgradeStepDto(s.provider(), s.from(), s.to())).toList();
+                return new UpgradeResultDto(DtoConverter.toDto(r.commit()), DtoConverter.toDto(r.state()), steps, r.models());
+            }
+            throw conflict;
+        }
+    }
+
+    private UpgradePlan prepareUpgrade(BranchKey key, UpgradeRequestDto request) {
+        final Manifest workingManifest = store.readWorkingManifest(key);
+        final Map<RootKey, AstRoot> roots = store.readAllWorkingRoots(key);
+        final var migrated = runtime.write(() -> {
+            try (final var view = runtime.restore(workingManifest.models(), roots)) {
+                return upgrades.upgrade(view, request.getProvider(), request.getVersion());
+            }
+        });
+        final var delta = new TreeMap<RootKey, RootData>(migrated.roots());
+        for (final var rootKey : workingManifest.keys()) {
+            if (!migrated.roots().containsKey(rootKey)) {
+                delta.put(rootKey, null);
+            }
+        }
+        final var priorPayloads = store.readWorkingBlockPayloads(key, workingManifest.keys());
+        final var encoded = blocks.update(workingManifest, migrated.models(), delta, priorPayloads);
+        final int changed = workingManifest.changedRoots(encoded.manifest()).size();
+        return new UpgradePlan(encoded, migrated.steps(), migrated.affectedModels(), changed);
+    }
+}

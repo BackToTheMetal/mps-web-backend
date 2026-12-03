@@ -1,0 +1,151 @@
+name: CI Build & Verify
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      MPS_VERSION: "2026.1.2"
+      MPS_BUILD: "261.27258.1085"
+      MPS_CACHE_DIR: "${{ runner.temp }}/mps-2026.1.2"
+      AGREEMENT_STAGE_DIR: "${{ github.workspace }}/build/samples"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 and Maven cache
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: pom.xml
+
+      - name: Cache JetBrains MPS 2026.1.2
+        id: mps-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.MPS_CACHE_DIR }}
+          key: mps-${{ env.MPS_VERSION }}-${{ env.MPS_BUILD }}-linux
+
+      - name: Download and verify JetBrains MPS 2026.1.2
+        if: steps.mps-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          URL=$(curl -fsSL "https://data.services.jetbrains.com/products/releases?code=MPS&type=release" \
+            | jq -r --arg ver "$MPS_VERSION" --arg bld "$MPS_BUILD" '
+                .MPS[]
+                | select(.version == $ver and (.build == $bld or $bld == ""))
+                | .downloads.linux.link // empty' \
+            | head -n 1)
+          if [ -z "$URL" ]; then
+            URL="https://download.jetbrains.com/mps/2026.1/MPS-${MPS_VERSION}.tar.gz"
+          fi
+          echo "Downloading JetBrains MPS from $URL"
+          mkdir -p /tmp/mps-extract "$MPS_CACHE_DIR"
+          curl -fSL "$URL" -o /tmp/mps.tar.gz
+          tar -xzf /tmp/mps.tar.gz -C /tmp/mps-extract
+          PRODUCT_FILE=$(find /tmp/mps-extract -maxdepth 3 -name product-info.json -print -quit)
+          test -n "$PRODUCT_FILE"
+          MPS_EXTRACTED=$(dirname "$PRODUCT_FILE")
+          cp -a "$MPS_EXTRACTED"/. "$MPS_CACHE_DIR"/
+          rm -rf /tmp/mps.tar.gz /tmp/mps-extract
+
+      - name: Export MPS_HOME and verify SDK version
+        run: |
+          set -euo pipefail
+          jq -e --arg ver "$MPS_VERSION" --arg bld "$MPS_BUILD" \
+            '.version == $ver and .buildNumber == $bld' \
+            "$MPS_CACHE_DIR/product-info.json"
+          echo "MPS_HOME=$MPS_CACHE_DIR" >> "$GITHUB_ENV"
+
+      - name: Cache compiled Agreement sample languages
+        id: agreement-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.AGREEMENT_STAGE_DIR }}
+          key: agreement-samples-${{ env.MPS_VERSION }}-${{ env.MPS_BUILD }}-${{ hashFiles('scripts/agreement.xml') }}
+
+      - name: Prepare Agreement and FormulaLanguage samples
+        if: steps.agreement-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$AGREEMENT_STAGE_DIR"
+          if [ -d "$MPS_HOME/samples/agreement" ] && [ -d "$MPS_HOME/samples/formulaLanguage" ]; then
+            cp -a "$MPS_HOME/samples/agreement" "$AGREEMENT_STAGE_DIR/agreement"
+            cp -a "$MPS_HOME/samples/formulaLanguage" "$AGREEMENT_STAGE_DIR/formulaLanguage"
+          else
+            rm -rf /tmp/mps-samples
+            git clone --depth 1 --filter=blob:none --sparse --branch "mps-${MPS_VERSION}" https://github.com/JetBrains/MPS.git /tmp/mps-samples \
+              || { rm -rf /tmp/mps-samples && git clone --depth 1 --filter=blob:none --sparse https://github.com/JetBrains/MPS.git /tmp/mps-samples; }
+            git -C /tmp/mps-samples sparse-checkout set samples/agreement samples/formulaLanguage
+            cp -a /tmp/mps-samples/samples/agreement "$AGREEMENT_STAGE_DIR/agreement"
+            cp -a /tmp/mps-samples/samples/formulaLanguage "$AGREEMENT_STAGE_DIR/formulaLanguage"
+            rm -rf /tmp/mps-samples
+          fi
+
+          ANT_CP="$MPS_HOME/lib/ant/lib/*:$MPS_HOME/lib/*:$MPS_HOME/lib/mpsant/*"
+          mkdir -p "${{ github.workspace }}/build/agreement-make/log"
+          "$MPS_HOME/jbr/bin/java" -cp "$ANT_CP" org.apache.tools.ant.Main \
+            -f "${{ github.workspace }}/scripts/agreement.xml" \
+            "-Dmps.home=$MPS_HOME" \
+            "-Dagreement.project=$AGREEMENT_STAGE_DIR/agreement" \
+            "-Dmake.log=${{ github.workspace }}/build/agreement-make/log"
+
+      - name: Export AGREEMENT_HOME
+        run: |
+          echo "AGREEMENT_HOME=$AGREEMENT_STAGE_DIR/agreement" >> "$GITHUB_ENV"
+          echo "MPS_TEST_AGREEMENT_HOME=$AGREEMENT_STAGE_DIR/agreement" >> "$GITHUB_ENV"
+
+      - name: Install Dolt and start SQL server
+        run: |
+          set -euo pipefail
+          sudo curl -fsSL https://github.com/dolthub/dolt/releases/latest/download/install.sh | sudo bash
+          dolt config --global --add user.name "GitHub Actions"
+          dolt config --global --add user.email "ci@example.com"
+          mkdir -p /tmp/dolt-data
+          nohup dolt --data-dir /tmp/dolt-data sql-server --host 127.0.0.1 --port 3307 > /tmp/dolt-server.log 2>&1 &
+          echo $! > /tmp/dolt-server.pid
+          for i in $(seq 1 60); do
+            if (echo > /dev/tcp/127.0.0.1/3307) 2>/dev/null; then
+              echo "Dolt SQL server ready on 127.0.0.1:3307"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          cat /tmp/dolt-server.log
+          exit 1
+
+      - name: Build and verify server (Unit, ArchUnit, Karate IT, JaCoCo)
+        env:
+          MPS_TEST_DOLT_URL: jdbc:mysql://127.0.0.1:3307/
+          MPS_TEST_DOLT_USER: root
+          MPS_TEST_DOLT_PASSWORD: ""
+        run: mvn -B verify
+
+      - name: Stop Dolt SQL server
+        if: always()
+        run: |
+          if [ -f /tmp/dolt-server.pid ]; then
+            kill "$(cat /tmp/dolt-server.pid)" || true
+          fi
+
+      - name: Upload test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mps-web-backend-reports
+          if-no-files-found: ignore
+          path: |
+            target/surefire-reports/
+            target/failsafe-reports/
+            target/karate-reports/
+            target/site/jacoco/
+            /tmp/dolt-server.log

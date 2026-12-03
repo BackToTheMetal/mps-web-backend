@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.31.xsd"
+                   logicalFilePath="mps-server/changelog-dolt.xml">
+  <preConditions onFailMessage="Use Dolt main with dolt_transaction_commit=0 for this changelog.">
+    <dbms type="mysql"/>
+    <sqlCheck expectedResult="1">SELECT ACTIVE_BRANCH() = 'main' AND @@dolt_transaction_commit = 0</sqlCheck>
+  </preConditions>
+
+  <changeSet id="001-create-ephemeral-catalog" author="mps-server" objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+    <createTable tableName="catalog_repository" ifNotExists="true">
+      <column name="id" type="CHAR(36)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="name" type="VARCHAR(200)">
+        <constraints nullable="false" unique="true" uniqueConstraintName="catalog_repository_name_key"/>
+      </column>
+      <column name="default_model_ref" type="LONGTEXT">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+
+    <createTable tableName="catalog_branch" ifNotExists="true">
+      <column name="repo_id" type="CHAR(36)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="branch_id" type="VARCHAR(120)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="name" type="VARCHAR(120)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="head_commit_id" type="CHAR(36)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="sequence_no" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="published_at" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="state_json" type="LONGTEXT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="root_versions_json" type="LONGTEXT">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+
+    <addUniqueConstraint tableName="catalog_branch"
+                         columnNames="repo_id, name"
+                         constraintName="catalog_branch_repo_name_key"/>
+
+    <createTable tableName="draft_feed" ifNotExists="true">
+      <column name="repo_id" type="CHAR(36)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="branch_id" type="VARCHAR(120)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="epoch" type="CHAR(36)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="revision" type="BIGINT">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="batch_json" type="LONGTEXT">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+
+    <createTable tableName="draft_receipt" ifNotExists="true">
+      <column name="repo_id" type="CHAR(36)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="branch_id" type="VARCHAR(120)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="operation" type="VARCHAR(20)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="request_id" type="VARCHAR(128)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="sequence_no" type="BIGINT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="fingerprint" type="CHAR(64)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="result_json" type="LONGTEXT">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+
+    <createTable tableName="publication_intent" ifNotExists="true">
+      <column name="repo_id" type="CHAR(36)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="branch_id" type="VARCHAR(120)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="intent_json" type="LONGTEXT">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+
+    <modifySql dbms="mysql">
+      <append value=" COLLATE utf8mb4_bin"/>
+    </modifySql>
+  </changeSet>
+
+  <changeSet id="002-create-dolt-versioned-tables" author="mps-server" dbms="mysql">
+    <createTable tableName="repo_model" ifNotExists="true">
+      <column name="model_id" type="CHAR(36)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="reference" type="VARCHAR(512)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="module_name" type="VARCHAR(120)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="model_name" type="VARCHAR(200)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="imports_json" type="LONGTEXT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="languages_json" type="LONGTEXT">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+
+    <createTable tableName="repo_root" ifNotExists="true">
+      <column name="model_id" type="CHAR(36)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="root_id" type="VARCHAR(128)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="folder" type="VARCHAR(255)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="label" type="VARCHAR(255)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="concept" type="VARCHAR(255)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="anchors_json" type="LONGTEXT">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+
+    <createTable tableName="repo_block" ifNotExists="true">
+      <column name="model_id" type="CHAR(36)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="root_id" type="VARCHAR(128)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="anchor_id" type="VARCHAR(128)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="payload" type="LONGTEXT">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+
+    <createTable tableName="repo_commit_meta" ifNotExists="true">
+      <column name="commit_id" type="CHAR(36)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="message" type="TEXT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="commit_time" type="VARCHAR(64)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="edits_count" type="INT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="parents_json" type="LONGTEXT">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+
+    <modifySql dbms="mysql">
+      <append value=" COLLATE utf8mb4_bin"/>
+    </modifySql>
+  </changeSet>
+
+  <changeSet id="003-initialize-dolt-baseline" author="mps-server" dbms="mysql">
+    <preConditions onFailMessage="Resolve staged changes or merge state on Dolt main before initializing.">
+      <sqlCheck expectedResult="0">
+        SELECT COUNT(*) FROM dolt_status
+        WHERE (staged AND table_name NOT IN ('repo_model', 'repo_root', 'repo_block', 'repo_commit_meta', 'dolt_ignore'))
+           OR (table_name IN ('repo_model', 'repo_root', 'repo_block', 'repo_commit_meta') AND status &lt;&gt; 'new table')
+      </sqlCheck>
+      <sqlCheck expectedResult="0">SELECT COUNT(*) FROM dolt_merge_status WHERE is_merging</sqlCheck>
+    </preConditions>
+
+    <delete tableName="dolt_ignore">
+      <where>pattern IN ('catalog_repository', 'catalog_branch', 'draft_feed', 'draft_receipt', 'publication_intent', 'changelog', 'changelog_lock')</where>
+    </delete>
+    <insert tableName="dolt_ignore">
+      <column name="pattern" value="catalog_repository"/>
+      <column name="ignored" valueBoolean="true"/>
+    </insert>
+    <insert tableName="dolt_ignore">
+      <column name="pattern" value="catalog_branch"/>
+      <column name="ignored" valueBoolean="true"/>
+    </insert>
+    <insert tableName="dolt_ignore">
+      <column name="pattern" value="draft_feed"/>
+      <column name="ignored" valueBoolean="true"/>
+    </insert>
+    <insert tableName="dolt_ignore">
+      <column name="pattern" value="draft_receipt"/>
+      <column name="ignored" valueBoolean="true"/>
+    </insert>
+    <insert tableName="dolt_ignore">
+      <column name="pattern" value="publication_intent"/>
+      <column name="ignored" valueBoolean="true"/>
+    </insert>
+    <insert tableName="dolt_ignore">
+      <column name="pattern" value="changelog"/>
+      <column name="ignored" valueBoolean="true"/>
+    </insert>
+    <insert tableName="dolt_ignore">
+      <column name="pattern" value="changelog_lock"/>
+      <column name="ignored" valueBoolean="true"/>
+    </insert>
+
+    <sql>
+      CALL DOLT_ADD('repo_model', 'repo_root', 'repo_block', 'repo_commit_meta', 'dolt_ignore');
+      CALL DOLT_COMMIT('--skip-empty', '-m', 'Initialize MPS Model Server Dolt baseline', '--author', 'MPS Model Server &lt;mps-server@localhost&gt;');
+    </sql>
+  </changeSet>
+</databaseChangeLog>

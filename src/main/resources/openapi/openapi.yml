@@ -1,0 +1,1922 @@
+openapi: 3.0.3
+info:
+  title: MPS Web Backend API
+  version: 3.0.0
+  description: Collaborative, branch-based persistence, editing, merging, and language upgrade API for JetBrains MPS models backed by Dolt.
+servers:
+  - url: http://127.0.0.1:8080
+tags:
+  - name: Server
+  - name: Repositories
+  - name: Branches
+  - name: Commits
+  - name: WorkingCopy
+
+paths:
+  /api/health:
+    get:
+      tags: [Server]
+      operationId: health
+      responses:
+        '200':
+          description: Server ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponseDto'
+
+  /api/experiments:
+    get:
+      tags: [Server]
+      operationId: experiments
+      responses:
+        '200':
+          description: Configured backend profiles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExperimentsDto'
+
+  /api/languages:
+    get:
+      tags: [Server]
+      operationId: languages
+      responses:
+        '200':
+          description: Installed language provider releases
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LanguageReleaseDto'
+
+  /api/repositories:
+    get:
+      tags: [Repositories]
+      operationId: listRepositories
+      responses:
+        '200':
+          description: Repositories
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RepositoryDto'
+
+  /api/repositories/{repo}/branches:
+    get:
+      tags: [Repositories]
+      operationId: listBranches
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+      responses:
+        '200':
+          description: Branches
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BranchDto'
+    post:
+      tags: [Repositories]
+      operationId: forkBranch
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForkRequestDto'
+      responses:
+        '200':
+          description: Forked branch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BranchDto'
+
+  /api/repositories/{repo}/branches/{branch}:
+    delete:
+      tags: [Repositories]
+      operationId: deleteBranch
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - name: head
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: discard
+          in: query
+          required: false
+          schema:
+            type: string
+            default: 'false'
+        - name: epoch
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: revision
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteBranchResponseDto'
+
+  /api/repositories/{repo}/merge-details/{root}:
+    get:
+      tags: [Repositories]
+      operationId: legacyMergeDetails
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/RootPath'
+        - name: before
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: after
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: target
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Node-level merge diff
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MergeNodeDto'
+
+  /api/repositories/{repo}/models/{model}/merge-details/{root}:
+    get:
+      tags: [Repositories]
+      operationId: mergeDetails
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/ModelPath'
+        - $ref: '#/components/parameters/RootPath'
+        - name: before
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: after
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: target
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Node-level merge diff
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MergeNodeDto'
+
+  /api/repositories/{repo}/branches/{branch}/commits:
+    get:
+      tags: [Branches]
+      operationId: branchCommits
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/OffsetQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: Commit history page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageCommitDto'
+
+  /api/repositories/{repo}/branches/{branch}/models:
+    get:
+      tags: [Branches]
+      operationId: branchModels
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+      responses:
+        '200':
+          description: Models at branch head
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ModelInfoDto'
+
+  /api/repositories/{repo}/branches/{branch}/models/{model}:
+    get:
+      tags: [Branches]
+      operationId: branchModel
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/ModelPath'
+      responses:
+        '200':
+          description: Model snapshot at branch head
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelSnapshotDto'
+
+  /api/repositories/{repo}/branches/{branch}/roots:
+    get:
+      tags: [Branches]
+      operationId: legacyBranchRoots
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/OffsetQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: Root summaries at branch head
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageRootSummaryDto'
+
+  /api/repositories/{repo}/branches/{branch}/models/{model}/roots:
+    get:
+      tags: [Branches]
+      operationId: branchRoots
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/ModelPath'
+        - $ref: '#/components/parameters/OffsetQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: Root summaries at branch head
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageRootSummaryDto'
+
+  /api/repositories/{repo}/branches/{branch}/roots/{root}:
+    get:
+      tags: [Branches]
+      operationId: legacyBranchRoot
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/RootPath'
+      responses:
+        '200':
+          description: Root tree at branch head
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RootDto'
+
+  /api/repositories/{repo}/branches/{branch}/models/{model}/roots/{root}:
+    get:
+      tags: [Branches]
+      operationId: branchRoot
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/ModelPath'
+        - $ref: '#/components/parameters/RootPath'
+      responses:
+        '200':
+          description: Root tree at branch head
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RootDto'
+
+  /api/repositories/{repo}/branches/{branch}/models/{model}/nodes/{node}:
+    get:
+      tags: [Branches]
+      operationId: branchNode
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/ModelPath'
+        - $ref: '#/components/parameters/NodePath'
+      responses:
+        '200':
+          description: Node details at branch head
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeDetailsDto'
+
+  /api/repositories/{repo}/branches/{branch}/merge:
+    post:
+      tags: [Branches]
+      operationId: mergeBranch
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MergeRequestDto'
+      responses:
+        '200':
+          description: Merge result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MergedDto'
+
+  /api/repositories/{repo}/branches/{branch}/language-upgrades/preview:
+    post:
+      tags: [Branches]
+      operationId: previewUpgrade
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpgradeRequestDto'
+      responses:
+        '200':
+          description: Upgrade preview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradePreviewDto'
+
+  /api/repositories/{repo}/branches/{branch}/language-upgrades/apply:
+    post:
+      tags: [Branches]
+      operationId: applyUpgrade
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpgradeRequestDto'
+      responses:
+        '200':
+          description: Upgrade applied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradeResultDto'
+
+  /api/repositories/{repo}/commits/{commit}:
+    get:
+      tags: [Commits]
+      operationId: getCommit
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/CommitPath'
+      responses:
+        '200':
+          description: Commit metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommitDto'
+
+  /api/repositories/{repo}/commits/{commit}/models:
+    get:
+      tags: [Commits]
+      operationId: commitModels
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/CommitPath'
+      responses:
+        '200':
+          description: Models at commit
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ModelInfoDto'
+
+  /api/repositories/{repo}/commits/{commit}/models/{model}:
+    get:
+      tags: [Commits]
+      operationId: commitModel
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/CommitPath'
+        - $ref: '#/components/parameters/ModelPath'
+      responses:
+        '200':
+          description: Model snapshot at commit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelSnapshotDto'
+
+  /api/repositories/{repo}/commits/{commit}/roots:
+    get:
+      tags: [Commits]
+      operationId: legacyCommitRoots
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/CommitPath'
+        - $ref: '#/components/parameters/OffsetQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: Root summaries at commit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageRootSummaryDto'
+
+  /api/repositories/{repo}/commits/{commit}/models/{model}/roots:
+    get:
+      tags: [Commits]
+      operationId: commitRoots
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/CommitPath'
+        - $ref: '#/components/parameters/ModelPath'
+        - $ref: '#/components/parameters/OffsetQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: Root summaries at commit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageRootSummaryDto'
+
+  /api/repositories/{repo}/commits/{commit}/roots/{root}:
+    get:
+      tags: [Commits]
+      operationId: legacyCommitRoot
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/CommitPath'
+        - $ref: '#/components/parameters/RootPath'
+      responses:
+        '200':
+          description: Root at commit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RootDto'
+
+  /api/repositories/{repo}/commits/{commit}/models/{model}/roots/{root}:
+    get:
+      tags: [Commits]
+      operationId: commitRoot
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/CommitPath'
+        - $ref: '#/components/parameters/ModelPath'
+        - $ref: '#/components/parameters/RootPath'
+      responses:
+        '200':
+          description: Root at commit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RootDto'
+
+  /api/repositories/{repo}/commits/{commit}/nodes/{node}:
+    get:
+      tags: [Commits]
+      operationId: legacyCommitNode
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/CommitPath'
+        - $ref: '#/components/parameters/NodePath'
+      responses:
+        '200':
+          description: Node details at commit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeDetailsDto'
+
+  /api/repositories/{repo}/commits/{commit}/models/{model}/nodes/{node}:
+    get:
+      tags: [Commits]
+      operationId: commitNode
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/CommitPath'
+        - $ref: '#/components/parameters/ModelPath'
+        - $ref: '#/components/parameters/NodePath'
+      responses:
+        '200':
+          description: Node details at commit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeDetailsDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy:
+    get:
+      tags: [WorkingCopy]
+      operationId: workingCopyStatus
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+      responses:
+        '200':
+          description: Working copy state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StateDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/snapshot:
+    get:
+      tags: [WorkingCopy]
+      operationId: legacyWorkingCopySnapshot
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+      responses:
+        '200':
+          description: Legacy single-model working copy snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnapshotDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/repository-snapshot:
+    get:
+      tags: [WorkingCopy]
+      operationId: workingCopyProjectSnapshot
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+      responses:
+        '200':
+          description: Multi-model working copy snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectSnapshotDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/changes:
+    get:
+      tags: [WorkingCopy]
+      operationId: legacyWorkingCopyChanges
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - name: epoch
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Legacy change feed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/repository-changes:
+    get:
+      tags: [WorkingCopy]
+      operationId: workingCopyProjectChanges
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - name: epoch
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Multi-model change feed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectFeedDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/models:
+    get:
+      tags: [WorkingCopy]
+      operationId: workingCopyModels
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+      responses:
+        '200':
+          description: Draft models
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ModelInfoDto'
+    post:
+      tags: [WorkingCopy]
+      operationId: createWorkingCopyModel
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewModelRequestDto'
+      responses:
+        '200':
+          description: Created model batch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectBatchDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/models/{model}:
+    get:
+      tags: [WorkingCopy]
+      operationId: workingCopyModel
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/ModelPath'
+      responses:
+        '200':
+          description: Draft model snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelSnapshotDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/models/{model}/imports:
+    post:
+      tags: [WorkingCopy]
+      operationId: updateWorkingCopyModelImports
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/ModelPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportsRequestDto'
+      responses:
+        '200':
+          description: Updated imports batch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectBatchDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/roots:
+    get:
+      tags: [WorkingCopy]
+      operationId: legacyWorkingCopyRoots
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/OffsetQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: Draft root summaries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageRootSummaryDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/models/{model}/roots:
+    get:
+      tags: [WorkingCopy]
+      operationId: workingCopyRoots
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/ModelPath'
+        - $ref: '#/components/parameters/OffsetQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: Draft root summaries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageRootSummaryDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/roots/{root}:
+    get:
+      tags: [WorkingCopy]
+      operationId: legacyWorkingCopyRoot
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/RootPath'
+      responses:
+        '200':
+          description: Draft root
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RootDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/models/{model}/roots/{root}:
+    get:
+      tags: [WorkingCopy]
+      operationId: workingCopyRoot
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/ModelPath'
+        - $ref: '#/components/parameters/RootPath'
+      responses:
+        '200':
+          description: Draft root
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RootDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/nodes/{node}:
+    get:
+      tags: [WorkingCopy]
+      operationId: legacyWorkingCopyNode
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/NodePath'
+      responses:
+        '200':
+          description: Draft node details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeDetailsDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/models/{model}/nodes/{node}:
+    get:
+      tags: [WorkingCopy]
+      operationId: workingCopyNode
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/ModelPath'
+        - $ref: '#/components/parameters/NodePath'
+      responses:
+        '200':
+          description: Draft node details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeDetailsDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/nodes/{node}/targets:
+    get:
+      tags: [WorkingCopy]
+      operationId: legacyWorkingCopyTargets
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/NodePath'
+        - name: ref
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            default: ''
+      responses:
+        '200':
+          description: Reference target choices
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TargetChoiceDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/models/{model}/nodes/{node}/targets:
+    get:
+      tags: [WorkingCopy]
+      operationId: workingCopyTargets
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/ModelPath'
+        - $ref: '#/components/parameters/NodePath'
+        - name: ref
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            default: ''
+      responses:
+        '200':
+          description: Reference target choices
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TargetChoiceDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/edits:
+    post:
+      tags: [WorkingCopy]
+      operationId: legacyEditWorkingCopy
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchRequestDto'
+      responses:
+        '200':
+          description: Legacy edit batch result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchResultDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/models/{model}/edits:
+    post:
+      tags: [WorkingCopy]
+      operationId: editWorkingCopyModel
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+        - $ref: '#/components/parameters/ModelPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchRequestDto'
+      responses:
+        '200':
+          description: Model edit batch result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectBatchDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/model-edits:
+    post:
+      tags: [WorkingCopy]
+      operationId: editWorkingCopyProject
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectEditsRequestDto'
+      responses:
+        '200':
+          description: Multi-model edit batch result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectBatchDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/commit:
+    post:
+      tags: [WorkingCopy]
+      operationId: commitWorkingCopy
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommitRequestDto'
+      responses:
+        '200':
+          description: Published commit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishedDto'
+
+  /api/repositories/{repo}/branches/{branch}/working-copy/discard:
+    post:
+      tags: [WorkingCopy]
+      operationId: discardWorkingCopy
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - $ref: '#/components/parameters/BranchPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiscardRequestDto'
+      responses:
+        '200':
+          description: Reset working copy state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StateDto'
+
+components:
+  parameters:
+    RepoPath:
+      name: repo
+      in: path
+      required: true
+      schema:
+        type: string
+    BranchPath:
+      name: branch
+      in: path
+      required: true
+      schema:
+        type: string
+    CommitPath:
+      name: commit
+      in: path
+      required: true
+      schema:
+        type: string
+    ModelPath:
+      name: model
+      in: path
+      required: true
+      schema:
+        type: string
+    RootPath:
+      name: root
+      in: path
+      required: true
+      schema:
+        type: string
+    NodePath:
+      name: node
+      in: path
+      required: true
+      schema:
+        type: string
+    OffsetQuery:
+      name: offset
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    LimitQuery:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 250
+        default: 50
+
+  schemas:
+    HealthResponseDto:
+      type: object
+      required: [status, mps]
+      properties:
+        status:
+          type: string
+        mps:
+          type: string
+
+    ExperimentDto:
+      type: object
+      required: [id, name, backend, editorUrl]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        backend:
+          type: string
+        editorUrl:
+          type: string
+        inspectorUrl:
+          type: string
+
+    ExperimentsDto:
+      type: object
+      required: [current, items]
+      properties:
+        current:
+          $ref: '#/components/schemas/ExperimentDto'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExperimentDto'
+
+    LanguageVersionDto:
+      type: object
+      required: [version, dependencies]
+      properties:
+        version:
+          type: integer
+        dependencies:
+          type: object
+          additionalProperties:
+            type: string
+
+    LanguageReleaseDto:
+      type: object
+      required: [provider, version, roots]
+      properties:
+        provider:
+          type: string
+        version:
+          $ref: '#/components/schemas/LanguageVersionDto'
+        roots:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeatureDto'
+
+    RepositoryDto:
+      type: object
+      required: [id, name, model]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        model:
+          type: string
+
+    BranchDto:
+      type: object
+      required: [id, name, head]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        head:
+          type: string
+
+    DeleteBranchResponseDto:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: boolean
+
+    ForkRequestDto:
+      type: object
+      required: [name, commit]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        commit:
+          type: string
+          minLength: 1
+
+    CommitDto:
+      type: object
+      required: [id, message, time, edits, parents]
+      properties:
+        id:
+          type: string
+        parent:
+          type: string
+        message:
+          type: string
+        time:
+          type: string
+        edits:
+          type: integer
+        parents:
+          type: array
+          items:
+            type: string
+
+    PageCommitDto:
+      type: object
+      required: [items, offset, limit, more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CommitDto'
+        offset:
+          type: integer
+        limit:
+          type: integer
+        more:
+          type: boolean
+
+    StateDto:
+      type: object
+      required: [epoch, revision, head, pendingEdits, changedRoots, busy]
+      properties:
+        epoch:
+          type: string
+        revision:
+          type: integer
+          format: int64
+        head:
+          type: string
+        pendingEdits:
+          type: integer
+          format: int64
+        changedRoots:
+          type: integer
+        busy:
+          type: boolean
+
+    FeatureDto:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+
+    PropertyDto:
+      type: object
+      required: [feature]
+      properties:
+        feature:
+          $ref: '#/components/schemas/FeatureDto'
+        value:
+          type: string
+
+    TargetDto:
+      type: object
+      properties:
+        model:
+          type: string
+        node:
+          type: string
+        hint:
+          type: string
+
+    AssociationDto:
+      type: object
+      required: [feature]
+      properties:
+        feature:
+          $ref: '#/components/schemas/FeatureDto'
+        target:
+          $ref: '#/components/schemas/TargetDto'
+
+    ChildDto:
+      type: object
+      required: [role, node]
+      properties:
+        role:
+          $ref: '#/components/schemas/FeatureDto'
+        node:
+          $ref: '#/components/schemas/NodeDto'
+
+    NodeDto:
+      type: object
+      required: [concept, properties, references, children]
+      properties:
+        id:
+          type: string
+        concept:
+          $ref: '#/components/schemas/FeatureDto'
+        properties:
+          type: array
+          items:
+            $ref: '#/components/schemas/PropertyDto'
+        references:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssociationDto'
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChildDto'
+
+    RootDto:
+      type: object
+      required: [folder, tree]
+      properties:
+        folder:
+          type: string
+        tree:
+          $ref: '#/components/schemas/NodeDto'
+
+    RootSummaryDto:
+      type: object
+      required: [id, folder, label, concept]
+      properties:
+        id:
+          type: string
+        folder:
+          type: string
+        label:
+          type: string
+        concept:
+          type: string
+
+    PageRootSummaryDto:
+      type: object
+      required: [items, offset, limit, more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RootSummaryDto'
+        offset:
+          type: integer
+        limit:
+          type: integer
+        more:
+          type: boolean
+
+    ModelInfoDto:
+      type: object
+      required: [id, reference, module, name, imports, languages]
+      properties:
+        id:
+          type: string
+        reference:
+          type: string
+        module:
+          type: string
+        name:
+          type: string
+        imports:
+          type: array
+          items:
+            type: string
+        languages:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/LanguageVersionDto'
+
+    ModelSnapshotDto:
+      type: object
+      required: [model, roots]
+      properties:
+        model:
+          $ref: '#/components/schemas/ModelInfoDto'
+        roots:
+          type: array
+          items:
+            $ref: '#/components/schemas/RootDto'
+
+    SnapshotDto:
+      type: object
+      required: [model, state, roots]
+      properties:
+        model:
+          type: string
+        state:
+          $ref: '#/components/schemas/StateDto'
+        roots:
+          type: array
+          items:
+            $ref: '#/components/schemas/RootDto'
+
+    ProjectSnapshotDto:
+      type: object
+      required: [state, models]
+      properties:
+        state:
+          $ref: '#/components/schemas/StateDto'
+        models:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelSnapshotDto'
+
+    EditDto:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          minLength: 1
+        node:
+          type: string
+        parent:
+          type: string
+        feature:
+          $ref: '#/components/schemas/FeatureDto'
+        before:
+          type: string
+        value:
+          type: string
+        target:
+          $ref: '#/components/schemas/TargetDto'
+        tree:
+          $ref: '#/components/schemas/NodeDto'
+        folder:
+          type: string
+
+    ModelEditDto:
+      type: object
+      required: [model, edit]
+      properties:
+        model:
+          type: string
+          minLength: 1
+        edit:
+          $ref: '#/components/schemas/EditDto'
+
+    RootKeyDto:
+      type: object
+      required: [model, node]
+      properties:
+        model:
+          type: string
+        node:
+          type: string
+
+    BatchRequestDto:
+      type: object
+      required: [id, epoch, revision, edits]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        epoch:
+          type: string
+          minLength: 1
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        head:
+          type: string
+        edits:
+          type: array
+          items:
+            $ref: '#/components/schemas/EditDto'
+        allowRebase:
+          type: boolean
+          default: false
+
+    ProjectEditsRequestDto:
+      type: object
+      required: [id, epoch, revision, edits]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        epoch:
+          type: string
+          minLength: 1
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        head:
+          type: string
+        edits:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelEditDto'
+        allowRebase:
+          type: boolean
+          default: false
+
+    NewModelRequestDto:
+      type: object
+      required: [id, epoch, revision, head, name]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        epoch:
+          type: string
+          minLength: 1
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        head:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        module:
+          type: string
+          maxLength: 100
+        languages:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+        imports:
+          type: array
+          items:
+            type: string
+            minLength: 1
+
+    ImportsRequestDto:
+      type: object
+      required: [id, epoch, revision, head, imports]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        epoch:
+          type: string
+          minLength: 1
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        head:
+          type: string
+          minLength: 1
+        imports:
+          type: array
+          items:
+            type: string
+            minLength: 1
+
+    CommitRequestDto:
+      type: object
+      required: [epoch, revision, head, message]
+      properties:
+        epoch:
+          type: string
+          minLength: 1
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        head:
+          type: string
+          minLength: 1
+        message:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        requestId:
+          type: string
+
+    MergeRequestDto:
+      type: object
+      required: [epoch, revision, head, source, sourceHead, message]
+      properties:
+        epoch:
+          type: string
+          minLength: 1
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        head:
+          type: string
+          minLength: 1
+        source:
+          type: string
+          minLength: 1
+        sourceHead:
+          type: string
+          minLength: 1
+        message:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        requestId:
+          type: string
+
+    DiscardRequestDto:
+      type: object
+      required: [epoch, revision]
+      properties:
+        epoch:
+          type: string
+          minLength: 1
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+
+    UpgradeRequestDto:
+      type: object
+      required: [epoch, revision, head, provider, version]
+      properties:
+        epoch:
+          type: string
+          minLength: 1
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        head:
+          type: string
+          minLength: 1
+        provider:
+          type: string
+          minLength: 1
+        version:
+          type: integer
+          minimum: 0
+        message:
+          type: string
+          maxLength: 1000
+        requestId:
+          type: string
+
+    BatchResultDto:
+      type: object
+      required: [id, state, changes, roots]
+      properties:
+        id:
+          type: string
+        state:
+          $ref: '#/components/schemas/StateDto'
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/EditDto'
+        roots:
+          type: array
+          items:
+            type: string
+
+    ProjectBatchDto:
+      type: object
+      required: [state, changes, roots, models]
+      properties:
+        id:
+          type: string
+        state:
+          $ref: '#/components/schemas/StateDto'
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelEditDto'
+        roots:
+          type: array
+          items:
+            $ref: '#/components/schemas/RootKeyDto'
+        models:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelInfoDto'
+
+    FeedDto:
+      type: object
+      required: [state, batches, reload]
+      properties:
+        state:
+          $ref: '#/components/schemas/StateDto'
+        batches:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchResultDto'
+        reload:
+          type: boolean
+
+    ProjectFeedDto:
+      type: object
+      required: [state, batches, reload]
+      properties:
+        state:
+          $ref: '#/components/schemas/StateDto'
+        batches:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectBatchDto'
+        reload:
+          type: boolean
+
+    PublishedDto:
+      type: object
+      required: [commit, state]
+      properties:
+        commit:
+          $ref: '#/components/schemas/CommitDto'
+        state:
+          $ref: '#/components/schemas/StateDto'
+
+    MergeRootChangeDto:
+      type: object
+      required: [root]
+      properties:
+        root:
+          $ref: '#/components/schemas/RootSummaryDto'
+        kind:
+          type: string
+        model:
+          type: string
+
+    MergeConflictDto:
+      type: object
+      required: [message]
+      properties:
+        root:
+          type: string
+        node:
+          type: string
+        message:
+          type: string
+        model:
+          type: string
+
+    MergeModelChangeDto:
+      type: object
+      required: [model, name, kind]
+      properties:
+        model:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+
+    MergeReportDto:
+      type: object
+      required: [status, before, after, roots, conflicts]
+      properties:
+        status:
+          type: string
+        before:
+          type: string
+        after:
+          type: string
+        target:
+          type: string
+        roots:
+          type: array
+          items:
+            $ref: '#/components/schemas/MergeRootChangeDto'
+        conflicts:
+          type: array
+          items:
+            $ref: '#/components/schemas/MergeConflictDto'
+        models:
+          type: array
+          items:
+            $ref: '#/components/schemas/MergeModelChangeDto'
+
+    MergedDto:
+      type: object
+      required: [commit, state, report]
+      properties:
+        commit:
+          $ref: '#/components/schemas/CommitDto'
+        state:
+          $ref: '#/components/schemas/StateDto'
+        report:
+          $ref: '#/components/schemas/MergeReportDto'
+
+    MergeFieldDto:
+      type: object
+      required: [kind, name]
+      properties:
+        kind:
+          type: string
+        name:
+          type: string
+        before:
+          type: object
+        target:
+          type: object
+        after:
+          type: object
+
+    MergeNodeDto:
+      type: object
+      required: [id, label, concept, depth, kind, fields]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        concept:
+          type: string
+        depth:
+          type: integer
+        kind:
+          type: string
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/MergeFieldDto'
+
+    PropertyFieldDto:
+      type: object
+      required: [feature]
+      properties:
+        feature:
+          $ref: '#/components/schemas/FeatureDto'
+        value:
+          type: string
+
+    ReferenceFieldDto:
+      type: object
+      required: [feature, resolved]
+      properties:
+        feature:
+          $ref: '#/components/schemas/FeatureDto'
+        target:
+          $ref: '#/components/schemas/TargetDto'
+        resolved:
+          type: boolean
+        label:
+          type: string
+
+    ContainmentDto:
+      type: object
+      required: [role, concepts]
+      properties:
+        role:
+          $ref: '#/components/schemas/FeatureDto'
+        concepts:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeatureDto'
+
+    NodeDetailsDto:
+      type: object
+      required: [id, label, concept, properties, references, children]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        concept:
+          $ref: '#/components/schemas/FeatureDto'
+        properties:
+          type: array
+          items:
+            $ref: '#/components/schemas/PropertyFieldDto'
+        references:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReferenceFieldDto'
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContainmentDto'
+
+    TargetChoiceDto:
+      type: object
+      required: [target, label, concept]
+      properties:
+        target:
+          $ref: '#/components/schemas/TargetDto'
+        label:
+          type: string
+        concept:
+          type: string
+
+    UpgradeStepDto:
+      type: object
+      required: [provider, from, to]
+      properties:
+        provider:
+          type: string
+        from:
+          type: integer
+        to:
+          type: integer
+
+    UpgradePreviewDto:
+      type: object
+      required: [state, steps, models, changedRoots]
+      properties:
+        state:
+          $ref: '#/components/schemas/StateDto'
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/UpgradeStepDto'
+        models:
+          type: array
+          items:
+            type: string
+        changedRoots:
+          type: integer
+
+    UpgradeResultDto:
+      type: object
+      required: [commit, state, steps, models]
+      properties:
+        commit:
+          $ref: '#/components/schemas/CommitDto'
+        state:
+          $ref: '#/components/schemas/StateDto'
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/UpgradeStepDto'
+        models:
+          type: array
+          items:
+            type: string
+
+    DiagnosticDto:
+      type: object
+      required: [message]
+      properties:
+        model:
+          type: string
+        node:
+          type: string
+        feature:
+          type: string
+        message:
+          type: string
+
+    ErrorBodyDto:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+        report:
+          $ref: '#/components/schemas/MergeReportDto'
+        diagnostics:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiagnosticDto'
+        requestId:
+          type: string
