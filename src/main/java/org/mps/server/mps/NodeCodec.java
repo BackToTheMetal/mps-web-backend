@@ -166,6 +166,9 @@ public final class NodeCodec {
         }
     }
 
+    /**
+     * Encodes a live MPS {@link SNode} subtree into an immutable {@link AstNode} domain record.
+     */
     public static AstNode encode(SNode node) {
         final List<PropertyValue> properties = new ArrayList<>();
         for (final var property : node.getProperties()) {
@@ -189,6 +192,9 @@ public final class NodeCodec {
         return new AstNode(id(node), feature(node.getConcept()), properties, references, children);
     }
 
+    /**
+     * Encodes a live MPS {@link SNode} subtree directly into a REST {@link NodeDto}.
+     */
     public static NodeDto encodeDto(SNode node) {
         final List<PropertyDto> properties = new ArrayList<>();
         for (final var property : node.getProperties()) {
@@ -250,6 +256,9 @@ public final class NodeCodec {
         }
     }
 
+    /**
+     * Materializes an {@link AstNode} subtree inside {@code model}, rejecting duplicate node IDs.
+     */
     public static SNode instantiate(SModel model, AstNode data) {
         return instantiate(model, data, new HashSet<>());
     }

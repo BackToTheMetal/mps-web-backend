@@ -16,6 +16,9 @@ import org.jetbrains.mps.openapi.model.SNode;
 import org.mps.server.model.LanguageVersion;
 import org.mps.server.model.TargetRef;
 
+/**
+ * Execution context for a single language-migration step, tracking node identity remappings and cross-model moves.
+ */
 public final class MigrationContext {
     private record Address(
             String model,
@@ -70,6 +73,9 @@ public final class MigrationContext {
         }
     }
 
+    /**
+     * Replaces {@code old} with a new node of {@code concept} at the same position and records its remapped identity.
+     */
     public SNode replace(SNode old, SConcept concept, boolean preserveId, Consumer<SNode> populate) {
         final var model = (MemoryModel) old.getModel();
         final var parent = old.getParent();
@@ -90,6 +96,9 @@ public final class MigrationContext {
         return replacement;
     }
 
+    /**
+     * Moves a root node to {@code destination}, preserves local references across models, and records node identity remappings.
+     */
     public void moveRoot(SNode root, MemoryModel destination) {
         if (root.getParent() != null) {
             throw new IllegalArgumentException("Move a root or remap a relocated child explicitly.");
@@ -117,6 +126,9 @@ public final class MigrationContext {
         }
     }
 
+    /**
+     * Rewrites references across all models in the revision to point to remapped migration targets.
+     */
     public void rewriteReferences() {
         if (mappings.isEmpty()) {
             return;

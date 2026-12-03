@@ -12,6 +12,9 @@ import org.jetbrains.mps.openapi.model.SNode;
 import org.jetbrains.mps.openapi.module.SModule;
 import org.mps.server.model.LanguageVersion;
 
+/**
+ * Executes compiled native MPS {@link MigrationScript} steps in dependency order for a language upgrade.
+ */
 final class NativeMigrations {
     private final Map<MigrationScriptReference, Map<SModule, SNode>> completed = new HashMap<>();
     private final MpsRuntime runtime;

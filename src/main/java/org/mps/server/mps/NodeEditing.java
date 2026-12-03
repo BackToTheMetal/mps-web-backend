@@ -38,6 +38,9 @@ import org.mps.server.rest.dto.TargetChoiceDto;
 import org.mps.server.rest.dto.TargetDto;
 import org.springframework.stereotype.Component;
 
+/**
+ * Normalizes, validates, and builds inspector/target metadata for edits on MPS models.
+ */
 @Component
 public class NodeEditing {
     private final MpsRuntime runtime;
@@ -54,6 +57,9 @@ public class NodeEditing {
         return (node.getParent() != null || !PACKAGE.equals(property)) && ModelTree.hasDefaultPropertyAccess(node, property);
     }
 
+    /**
+     * Expands template or node-creation commands into canonical {@link EditCommand} operations.
+     */
     public EditCommand normalize(MemoryModel model, ModelInfo info, EditCommand edit) {
         if (edit == null || edit.kind() == null) {
             throw new InvalidInputException("Each edit requires a kind.");
@@ -94,6 +100,9 @@ public class NodeEditing {
         };
     }
 
+    /**
+     * Validates a normalized {@link EditCommand} against MPS concept, containment, property, and scope constraints.
+     */
     public void validate(MemoryModel model, ModelInfo info, EditCommand edit) {
         final SNode node = "add".equals(edit.kind()) ? null : ModelTree.require(model, edit.node());
         switch (edit.kind()) {
@@ -182,6 +191,9 @@ public class NodeEditing {
         }
     }
 
+    /**
+     * Builds editable property, reference, and valid-child metadata for node {@code id}.
+     */
     public NodeDetailsDto details(MemoryModel model, ModelInfo info, String id) {
         final SNode node = ModelTree.require(model, id);
         final var concept = node.getConcept();
@@ -206,6 +218,9 @@ public class NodeEditing {
         return new NodeDetailsDto(id, label(node), featureDto(concept), properties, references, roles);
     }
 
+    /**
+     * Resolves and filters in-scope target candidates for reference {@code featureId} on node {@code id}.
+     */
     public List<TargetChoiceDto> targets(MemoryModel model, String id, String featureId, String query) {
         final SNode node = ModelTree.require(model, id);
         final var link = findReference(node.getConcept(), new Feature(featureId, ""));

@@ -14,6 +14,9 @@ import org.mps.server.model.InvalidInputException;
 import org.mps.server.model.RootSummary;
 import org.mps.server.rest.dto.RootDto;
 
+/**
+ * Operations for loading, querying, mutating, and capturing AST roots within an MPS {@link MemoryModel}.
+ */
 public final class ModelTree {
     private ModelTree() {
     }
@@ -58,6 +61,9 @@ public final class ModelTree {
         model.addRootNode(node);
     }
 
+    /**
+     * Applies a normalized {@link EditCommand} to {@code model} and returns {@code true} if the model changed.
+     */
     public static boolean apply(MemoryModel model, EditCommand edit) {
         if ("add".equals(edit.kind())) {
             if (edit.parent() == null) {

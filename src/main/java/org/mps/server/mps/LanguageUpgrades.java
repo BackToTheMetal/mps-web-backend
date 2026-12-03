@@ -12,6 +12,9 @@ import org.mps.server.model.RootKey;
 import org.mps.server.model.ValidationException;
 import org.springframework.stereotype.Component;
 
+/**
+ * Orchestrates stepwise language-release upgrades and migrations across a {@link RepositoryRevision}.
+ */
 @Component
 public class LanguageUpgrades {
     public record Step(
@@ -35,6 +38,9 @@ public class LanguageUpgrades {
         this.validator = validator;
     }
 
+    /**
+     * Upgrades all models using {@code provider} step by step to {@code target}, validates the result, and captures a candidate snapshot.
+     */
     public Candidate upgrade(RepositoryRevision revision, String provider, int target) {
         final var affected = revision.metadata().values().stream().filter(model -> model.languages().containsKey(provider)).map(ModelInfo::id).sorted().toList();
         if (affected.isEmpty()) {

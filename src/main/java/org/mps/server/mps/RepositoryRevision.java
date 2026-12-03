@@ -63,6 +63,9 @@ public final class RepositoryRevision implements SRepository, AutoCloseable {
         return List.copyOf(modules.values());
     }
 
+    /**
+     * Registers and attaches an in-memory {@link MemoryModel} and its module solution for {@code info}.
+     */
     public void add(ModelInfo info) {
         if (metadata.containsKey(info.id())) {
             throw new IllegalArgumentException("Duplicate model ID " + info.id());
@@ -90,6 +93,9 @@ public final class RepositoryRevision implements SRepository, AutoCloseable {
         runtime.attachMetadata(model(info.id()), info);
     }
 
+    /**
+     * Snapshots every root across all models in this revision into immutable {@link RootData} entries.
+     */
     public Map<RootKey, RootData> capture() {
         final var result = new TreeMap<RootKey, RootData>();
         models.forEach((model, tree) -> {

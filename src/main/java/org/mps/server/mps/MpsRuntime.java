@@ -46,6 +46,9 @@ import org.mps.server.rest.dto.LanguageVersionDto;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
+/**
+ * Manages the embedded JetBrains MPS environment, loaded {@link LanguageProvider} plugins, and pooled {@link RepositoryRevision} instances.
+ */
 @Component
 public class MpsRuntime implements AutoCloseable {
     public static final String VERSION = "2026.1.2";
@@ -185,10 +188,16 @@ public class MpsRuntime implements AutoCloseable {
         throw new IllegalArgumentException("Could not find installed MPS model " + name);
     }
 
+    /**
+     * Executes {@code operation} inside an MPS model read action and propagates runtime failures.
+     */
     public <T> T read(Supplier<T> operation) {
         return libraries.getModelAccess().computeReadAction(() -> outcome(operation)).unwrap();
     }
 
+    /**
+     * Executes {@code operation} inside an MPS model write action and propagates runtime failures.
+     */
     public <T> T write(Supplier<T> operation) {
         return libraries.getModelAccess().computeWriteAction(() -> outcome(operation)).unwrap();
     }
@@ -201,6 +210,9 @@ public class MpsRuntime implements AutoCloseable {
         }
     }
 
+    /**
+     * Opens a {@link RepositoryRevision} populated with the given model metadata and root ASTs inside a write action.
+     */
     public RepositoryRevision restore(Map<String, ModelInfo> models, Map<RootKey, AstRoot> roots) {
         libraries.getModelAccess().checkWriteAccess();
         final var idle = availableViews.pollFirst();
@@ -228,6 +240,9 @@ public class MpsRuntime implements AutoCloseable {
         })).toList());
     }
 
+    /**
+     * Creates metadata and a pinned language-release lock for a new MPS model in a repository.
+     */
     public ModelInfo newModel(String repository, String name, String moduleName, Map<String, Integer> requested, List<String> imports) {
         final String id = UUID.randomUUID().toString();
         final String moduleId = UUID.nameUUIDFromBytes((repository + ":" + moduleName).getBytes(StandardCharsets.UTF_8)).toString();

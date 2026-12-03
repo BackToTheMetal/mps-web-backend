@@ -17,6 +17,9 @@ import org.mps.server.model.InvalidInputException;
 import org.mps.server.model.ModelInfo;
 import org.springframework.stereotype.Component;
 
+/**
+ * Validates models and nodes in a {@link RepositoryRevision} against MPS language rules and provider constraints.
+ */
 @Component
 public class CandidateValidator {
     private final MpsRuntime runtime;
@@ -25,6 +28,9 @@ public class CandidateValidator {
         this.runtime = runtime;
     }
 
+    /**
+     * Validates all models, imports, roots, and nodes in the revision, returning any collected diagnostics.
+     */
     public List<Diagnostic> validate(RepositoryRevision revision) {
         final var issues = new ArrayList<Diagnostic>();
         final var providers = new TreeSet<String>();
