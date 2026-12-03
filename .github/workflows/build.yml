@@ -13,7 +13,6 @@ jobs:
     env:
       MPS_VERSION: "2026.1.2"
       MPS_BUILD: "261.27258.1085"
-      MPS_CACHE_DIR: "${{ runner.temp }}/mps-2026.1.2"
       AGREEMENT_STAGE_DIR: "${{ github.workspace }}/build/samples"
 
     steps:
@@ -32,11 +31,13 @@ jobs:
         id: mps-cache
         uses: actions/cache@v4
         with:
-          path: ${{ env.MPS_CACHE_DIR }}
+          path: ${{ runner.temp }}/mps-2026.1.2
           key: mps-${{ env.MPS_VERSION }}-${{ env.MPS_BUILD }}-linux
 
       - name: Download and verify JetBrains MPS 2026.1.2
         if: steps.mps-cache.outputs.cache-hit != 'true'
+        env:
+          MPS_CACHE_DIR: "${{ runner.temp }}/mps-2026.1.2"
         run: |
           set -euo pipefail
           URL=$(curl -fsSL "https://data.services.jetbrains.com/products/releases?code=MPS&type=release" \
@@ -59,6 +60,8 @@ jobs:
           rm -rf /tmp/mps.tar.gz /tmp/mps-extract
 
       - name: Export MPS_HOME and verify SDK version
+        env:
+          MPS_CACHE_DIR: "${{ runner.temp }}/mps-2026.1.2"
         run: |
           set -euo pipefail
           jq -e --arg ver "$MPS_VERSION" --arg bld "$MPS_BUILD" \
