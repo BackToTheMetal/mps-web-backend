@@ -1537,6 +1537,17 @@ components:
           maxLength: 1000
         requestId:
           type: string
+        models:
+          type: array
+          description: Optional model IDs or references to commit; when both models and roots are omitted or empty, all pending changes are committed.
+          items:
+            type: string
+            minLength: 1
+        roots:
+          type: array
+          description: Optional root keys to commit; may be combined with models.
+          items:
+            $ref: '#/components/schemas/RootKeyDto'
 
     MergeRequestDto:
       type: object

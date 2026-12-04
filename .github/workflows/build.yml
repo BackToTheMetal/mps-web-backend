@@ -115,12 +115,13 @@ jobs:
           cat /tmp/dolt-server.log
           exit 1
 
-      - name: Build and verify server (Unit, ArchUnit, Karate IT, JaCoCo)
+      - name: Build and verify server (Unit, ArchUnit, JBehave IT, JaCoCo)
         env:
           MPS_TEST_DOLT_URL: jdbc:mysql://127.0.0.1:3307/
           MPS_TEST_DOLT_USER: root
           MPS_TEST_DOLT_PASSWORD: ""
           MPS_TEST_PLUGIN_DIRECTORY: "${{ github.workspace }}/src/test/resources/plugin/mindmap/target"
+          MPS_TEST_STORIES_DIRECTORY: "${{ github.workspace }}/src/test/resources/stories"
           MPS_TEST_MINDMAP_HOME: "${{ env.MINDMAP_STAGE_DIR }}"
         run: mvn -B verify
 
@@ -140,6 +141,6 @@ jobs:
           path: |
             target/surefire-reports/
             target/failsafe-reports/
-            target/karate-reports/
+            target/jbehave/
             target/site/jacoco/
             /tmp/dolt-server.log

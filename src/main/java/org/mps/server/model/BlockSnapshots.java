@@ -59,6 +59,36 @@ public class BlockSnapshots {
         return new Encoded(new Manifest(models, roots), encodedRoots);
     }
 
+    /**
+     * Builds minimal {@link Encoded} root deltas that transform {@code from} into {@code to}
+     * using already-encoded payloads supplied for roots present in {@code to}.
+     */
+    public static Encoded diff(Manifest from, Manifest to, Map<RootKey, Map<String, String>> toPayloads) {
+        final var encodedRoots = new TreeMap<RootKey, EncodedRoot>();
+        for (final var key : from.changedRoots(to)) {
+            final var priorRoot = from.root(key);
+            final var nextRoot = to.root(key);
+            if (nextRoot == null) {
+                encodedRoots.put(key, new EncodedRoot(key, null, Map.of(), Map.of(), true));
+                continue;
+            }
+            final var rootPayloads = toPayloads.getOrDefault(key, Map.of());
+            final var changedPayloads = new TreeMap<String, String>();
+            nextRoot.blocks().forEach((anchor, digest) -> {
+                final String oldDigest = priorRoot == null ? null : priorRoot.blocks().get(anchor);
+                if (!digest.equals(oldDigest)) {
+                    final String payload = rootPayloads.get(anchor);
+                    if (payload == null) {
+                        throw new IllegalStateException("Missing block payload for anchor " + anchor + ".");
+                    }
+                    changedPayloads.put(anchor, payload);
+                }
+            });
+            encodedRoots.put(key, new EncodedRoot(key, nextRoot.summary(), nextRoot.blocks(), changedPayloads, false));
+        }
+        return new Encoded(to, encodedRoots);
+    }
+
     public static Map<String, Map<String, Manifest.RootBlocks>> mutableRoots(Manifest manifest) {
         final var result = new TreeMap<String, Map<String, Manifest.RootBlocks>>();
         manifest.roots().forEach((id, roots) -> result.put(id, new TreeMap<>(roots)));

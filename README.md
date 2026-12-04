@@ -22,13 +22,22 @@ $env:JAVA_HOME = Join-Path $env:MPS_HOME 'jbr'
 mvn verify
 ```
 
-To execute the **Karate DSL** integration suite (`src/test/resources/features/*.feature`) against a local Dolt SQL server:
+To execute the **JBehave** integration suite (`src/test/resources/stories/*.story`) against a local Dolt SQL server:
 
 ```powershell
 $env:MPS_TEST_DOLT_URL = 'jdbc:mysql://127.0.0.1:3307/'
 $env:MPS_TEST_DOLT_USER = 'root'
 $env:MPS_TEST_DOLT_PASSWORD = ''
 mvn verify
+```
+
+Or invoke the standalone CLI runner with a language plugin folder and a JBehave stories folder:
+
+```powershell
+java -cp "target/test-classes;target/mps-web-backend-1.0.0-SNAPSHOT.jar;target/test-lib/*" `
+  org.mps.server.jbehave.JBehaveCliRunner `
+  --plugin-dir src/test/resources/plugin `
+  --stories-dir src/test/resources/stories
 ```
 
 ## Database Initialization & Run

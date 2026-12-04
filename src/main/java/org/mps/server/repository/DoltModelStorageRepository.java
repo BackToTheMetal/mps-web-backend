@@ -7,6 +7,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -76,12 +77,25 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
             List<String> parents) {
     }
 
+    private record RestoreWorking(
+            Map<String, ModelInfo> models,
+            boolean modelsChanged,
+            List<BlockSnapshots.EncodedRoot> roots) {
+        static RestoreWorking from(BlockSnapshots.Encoded encoded, boolean modelsChanged) {
+            return new RestoreWorking(encoded.manifest().models(), modelsChanged, List.copyOf(encoded.roots().values()));
+        }
+    }
+
     private record PendingIntent(
             String operation,
             BranchCheckout nextCheckout,
             CommitInfo commit,
             Receipt receipt,
-            ProjectBatch feed) {
+            ProjectBatch feed,
+            RestoreWorking restoreWorking) {
+        PendingIntent(String operation, BranchCheckout nextCheckout, CommitInfo commit, Receipt receipt, ProjectBatch feed) {
+            this(operation, nextCheckout, commit, receipt, feed, null);
+        }
     }
 
     private final DoltSessionManager sessions;
@@ -130,10 +144,12 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
                 if (isMerging(connection)) {
                     execute(connection, "CALL DOLT_MERGE('--abort')");
                 }
+                applyRestore(connection, intent.restoreWorking());
                 sessions.use(connection, DoltSessionManager.MAIN_BRANCH);
                 update(connection, "DELETE FROM publication_intent WHERE repo_id = ? AND branch_id = ?", key.repository(), key.branch());
                 return;
             }
+            applyRestore(connection, intent.restoreWorking());
             tagRevision(connection, key.repository(), intent.commit(), branchHash);
         } finally {
             sessions.use(connection, DoltSessionManager.MAIN_BRANCH);
@@ -484,7 +500,7 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
     }
 
     @Override
-    public void commitWorkingCopy(BranchCheckout expected, BranchCheckout next, CommitInfo commit, Receipt receipt, ProjectBatch feed) {
+    public void commitWorkingCopy(BranchCheckout expected, BranchCheckout next, CommitInfo commit, Receipt receipt, ProjectBatch feed, PartialCommit partial) {
         sessions.withBranchLock(expected.key(), connection -> {
             final BranchKey key = expected.key();
             requireRepository(connection, key.repository());
@@ -493,16 +509,32 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
             final String nativeName = nativeBranch(key);
             checkNativeHead(connection, nativeName, expectedHeadHash);
 
-            final var intent = new PendingIntent("commit", next, commit, receipt, feed);
+            final RestoreWorking restore = partial == null ? null : RestoreWorking.from(partial.toWorking(), partial.restoreModelsChanged());
+            final var intent = new PendingIntent("commit", next, commit, receipt, feed, restore);
             saveIntent(connection, key, intent);
 
             sessions.use(connection, nativeName);
             String commitHash;
+            boolean committed = false;
             try {
+                if (partial != null) {
+                    applyWorkingSubset(connection, partial.toCandidate().manifest().models(), partial.commitModelsChanged(),
+                            partial.toCandidate().roots().values());
+                }
                 insertCommitMeta(connection, commit);
                 execute(connection, "CALL DOLT_ADD('repo_model', 'repo_root', 'repo_block', 'repo_commit_meta')");
                 commitHash = doltCommit(connection, commit.message());
+                committed = true;
+                applyRestore(connection, restore);
                 tagRevision(connection, key.repository(), commit, commitHash);
+            } catch (Throwable failure) {
+                if (!committed && restore != null) {
+                    try {
+                        applyRestore(connection, restore);
+                    } catch (SQLException ignored) {
+                    }
+                }
+                throw failure;
             } finally {
                 sessions.use(connection, DoltSessionManager.MAIN_BRANCH);
             }
@@ -944,8 +976,28 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
         }
     }
 
+    private static void applyRestore(Connection connection, RestoreWorking restore) throws SQLException {
+        if (restore == null) {
+            return;
+        }
+        applyWorkingSubset(connection, restore.models(), restore.modelsChanged(), restore.roots());
+    }
+
+    private static void applyWorkingSubset(Connection connection, Map<String, ModelInfo> models, boolean modelsChanged,
+            Collection<BlockSnapshots.EncodedRoot> roots) throws SQLException {
+        if (modelsChanged) {
+            final var currentModels = readModels(connection, null).keySet();
+            writeModels(connection, models, currentModels);
+        }
+        writeEncodedRoots(connection, roots);
+    }
+
     private static void writeEncodedRoots(Connection connection, BlockSnapshots.Encoded encoded) throws SQLException {
-        for (final var root : encoded.roots().values()) {
+        writeEncodedRoots(connection, encoded.roots().values());
+    }
+
+    private static void writeEncodedRoots(Connection connection, Collection<BlockSnapshots.EncodedRoot> roots) throws SQLException {
+        for (final var root : roots) {
             final RootKey key = root.key();
             if (root.deleted()) {
                 update(connection, "DELETE FROM repo_block WHERE model_id = ? AND root_id = ?", key.model(), key.node());

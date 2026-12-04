@@ -8,7 +8,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 import org.mps.server.model.AstNode;
 import org.mps.server.model.AstRoot;
@@ -20,6 +24,8 @@ import org.mps.server.model.ConflictException;
 import org.mps.server.model.InvalidInputException;
 import org.mps.server.model.Manifest;
 import org.mps.server.model.MergeConflict;
+import org.mps.server.model.ModelInfo;
+import org.mps.server.model.NotFoundException;
 import org.mps.server.model.ProjectBatch;
 import org.mps.server.model.RootData;
 import org.mps.server.model.RootKey;
@@ -34,6 +40,7 @@ import org.mps.server.rest.dto.CommitRequestDto;
 import org.mps.server.rest.dto.MergeRequestDto;
 import org.mps.server.rest.dto.MergedDto;
 import org.mps.server.rest.dto.PublishedDto;
+import org.mps.server.rest.dto.RootKeyDto;
 import org.mps.server.rest.dto.UpgradePreviewDto;
 import org.mps.server.rest.dto.UpgradeRequestDto;
 import org.mps.server.rest.dto.UpgradeResultDto;
@@ -78,6 +85,13 @@ public class PublicationServiceImpl implements PublicationService {
         this.workingCopies = workingCopies;
     }
 
+    private record CommitPlan(
+            int commitEdits,
+            long remainingPendingEdits,
+            int remainingChangedRoots,
+            ModelStorageRepository.PartialCommit partialCommit) {
+    }
+
     @Override
     public PublishedDto commit(String repo, String branch, CommitRequestDto request) {
         final String repoId = uuid(repo, "repository ID");
@@ -96,24 +110,19 @@ public class PublicationServiceImpl implements PublicationService {
             throw new ConflictException("There are no pending changes to commit.");
         }
 
-        final Manifest workingManifest = store.readWorkingManifest(key);
-        final Map<RootKey, AstRoot> roots = store.readAllWorkingRoots(key);
-        final var diagnostics = runtime.write(() -> {
-            try (final var view = runtime.restore(workingManifest.models(), roots)) {
-                return validator.validate(view);
-            }
-        });
-        if (!diagnostics.isEmpty()) {
-            throw new ValidationException(diagnostics);
-        }
+        final List<String> requestedModels = request.getModels() == null ? List.of() : request.getModels();
+        final List<RootKeyDto> requestedRoots = request.getRoots() == null ? List.of() : request.getRoots();
+        final CommitPlan plan = requestedModels.isEmpty() && requestedRoots.isEmpty()
+                ? prepareFullCommit(key, copy)
+                : prepareSelectiveCommit(key, copy, requestedModels, requestedRoots);
 
-        final CommitInfo commit = newCommit(request.getMessage().strip(), Math.toIntExact(copy.state().pendingEdits()), List.of(copy.state().head()));
-        final BranchCheckout next = published(copy, commit.id());
+        final CommitInfo commit = newCommit(request.getMessage().strip(), plan.commitEdits(), List.of(copy.state().head()));
+        final BranchCheckout next = published(copy, commit.id(), plan.remainingPendingEdits(), plan.remainingChangedRoots());
         final var payload = new CommitReceiptPayload(commit, next.state());
         final var feed = new ProjectBatch(null, next.state(), List.of(), List.of(), List.of());
 
         try {
-            store.commitWorkingCopy(copy, next, commit, receipt("commit", id, fingerprint, payload), feed);
+            store.commitWorkingCopy(copy, next, commit, receipt("commit", id, fingerprint, payload), feed, plan.partialCommit());
             workingCopies.invalidateBranch(key);
             return new PublishedDto(DtoConverter.toDto(commit), DtoConverter.toDto(next.state()));
         } catch (ConflictException conflict) {
@@ -123,6 +132,174 @@ public class PublicationServiceImpl implements PublicationService {
             }
             throw conflict;
         }
+    }
+
+    private CommitPlan prepareFullCommit(BranchKey key, BranchCheckout copy) {
+        final Manifest workingManifest = store.readWorkingManifest(key);
+        final Map<RootKey, AstRoot> roots = store.readAllWorkingRoots(key);
+        validateCandidate(workingManifest.models(), roots);
+        return new CommitPlan(Math.toIntExact(copy.state().pendingEdits()), 0, 0, null);
+    }
+
+    private CommitPlan prepareSelectiveCommit(BranchKey key, BranchCheckout copy, List<String> requestedModels, List<RootKeyDto> requestedRoots) {
+        final String headId = copy.state().head();
+        final Manifest headManifest = store.requireRevision(key.repository(), headId).manifest();
+        final Manifest workingManifest = store.readWorkingManifest(key);
+
+        final Set<String> selectedModelIds = resolveSelectedModels(requestedModels, workingManifest, headManifest);
+        final Set<RootKey> selectedRoots = resolveSelectedRoots(requestedRoots, workingManifest, headManifest);
+        final var candidateModels = new TreeMap<>(headManifest.models());
+        final var committedRootKeys = new TreeSet<>(selectedRoots);
+
+        for (final String modelId : selectedModelIds) {
+            final ModelInfo workingModel = workingManifest.models().get(modelId);
+            if (workingModel == null) {
+                candidateModels.remove(modelId);
+            } else {
+                candidateModels.put(modelId, workingModel);
+            }
+            headManifest.roots(modelId).keySet().forEach(rootId -> committedRootKeys.add(new RootKey(modelId, rootId)));
+            workingManifest.roots(modelId).keySet().forEach(rootId -> committedRootKeys.add(new RootKey(modelId, rootId)));
+        }
+        for (final RootKey rootKey : selectedRoots) {
+            if (!candidateModels.containsKey(rootKey.model()) && workingManifest.models().containsKey(rootKey.model())) {
+                candidateModels.put(rootKey.model(), workingManifest.models().get(rootKey.model()));
+            }
+        }
+
+        final Manifest candidateManifest = buildCandidateManifest(headManifest, workingManifest, candidateModels, committedRootKeys);
+        final Set<RootKey> committedDiffRoots = headManifest.changedRoots(candidateManifest);
+        final int committedModelChanges = changedModelCount(headManifest.models(), candidateManifest.models());
+        if (committedDiffRoots.isEmpty() && committedModelChanges == 0) {
+            throw new ConflictException("The selected models or roots have no pending changes to commit.");
+        }
+
+        final Set<RootKey> remainingDiffRoots = candidateManifest.changedRoots(workingManifest);
+        final int remainingModelChanges = changedModelCount(candidateManifest.models(), workingManifest.models());
+        final boolean partial = !remainingDiffRoots.isEmpty() || remainingModelChanges != 0;
+
+        final Map<RootKey, AstRoot> workingRoots = store.readAllWorkingRoots(key);
+        if (!partial) {
+            validateCandidate(candidateManifest.models(), workingRoots);
+            return new CommitPlan(Math.toIntExact(copy.state().pendingEdits()), 0, 0, null);
+        }
+
+        final Map<RootKey, AstRoot> headRoots = store.readAllRevisionRoots(key.repository(), headId);
+        final var candidateRoots = new TreeMap<RootKey, AstRoot>();
+        for (final RootKey rootKey : candidateManifest.keys()) {
+            final AstRoot root = committedRootKeys.contains(rootKey) ? workingRoots.get(rootKey) : headRoots.get(rootKey);
+            if (root == null) {
+                throw new IllegalStateException("Missing root payload while preparing selective commit: " + rootKey);
+            }
+            candidateRoots.put(rootKey, root);
+        }
+        validateCandidate(candidateManifest.models(), candidateRoots);
+
+        final var headPayloadKeys = new TreeSet<RootKey>();
+        final var workingPayloadKeys = new TreeSet<RootKey>();
+        for (final RootKey rootKey : remainingDiffRoots) {
+            if (candidateManifest.root(rootKey) != null) {
+                headPayloadKeys.add(rootKey);
+            }
+            if (workingManifest.root(rootKey) != null) {
+                workingPayloadKeys.add(rootKey);
+            }
+        }
+        final Map<RootKey, Map<String, String>> headPayloads = store.readRevisionBlockPayloads(key.repository(), headId, headPayloadKeys);
+        final Map<RootKey, Map<String, String>> workingPayloads = store.readWorkingBlockPayloads(key, workingPayloadKeys);
+
+        final BlockSnapshots.Encoded toCandidate = BlockSnapshots.diff(workingManifest, candidateManifest, headPayloads);
+        final BlockSnapshots.Encoded toWorking = BlockSnapshots.diff(candidateManifest, workingManifest, workingPayloads);
+        final boolean commitModelsChanged = !workingManifest.models().equals(candidateManifest.models());
+        final boolean restoreModelsChanged = !candidateManifest.models().equals(workingManifest.models());
+
+        final int commitEdits = Math.max(1, committedDiffRoots.size() + committedModelChanges);
+        final long remainingPending = Math.max(1L, (long) remainingDiffRoots.size() + remainingModelChanges);
+        final var partialCommit = new ModelStorageRepository.PartialCommit(toCandidate, commitModelsChanged, toWorking, restoreModelsChanged);
+        return new CommitPlan(commitEdits, remainingPending, remainingDiffRoots.size(), partialCommit);
+    }
+
+    private void validateCandidate(Map<String, ModelInfo> models, Map<RootKey, AstRoot> roots) {
+        final var diagnostics = runtime.write(() -> {
+            try (final var view = runtime.restore(models, roots)) {
+                return validator.validate(view);
+            }
+        });
+        if (!diagnostics.isEmpty()) {
+            throw new ValidationException(diagnostics);
+        }
+    }
+
+    private static Manifest buildCandidateManifest(Manifest headManifest, Manifest workingManifest, Map<String, ModelInfo> candidateModels,
+            Set<RootKey> committedRootKeys) {
+        final var roots = BlockSnapshots.mutableRoots(headManifest);
+        headManifest.models().keySet().stream().filter(id -> !candidateModels.containsKey(id)).forEach(roots::remove);
+        for (final RootKey rootKey : committedRootKeys) {
+            if (!candidateModels.containsKey(rootKey.model())) {
+                continue;
+            }
+            final Manifest.RootBlocks workingRoot = workingManifest.root(rootKey);
+            if (workingRoot == null) {
+                final var byModel = roots.get(rootKey.model());
+                if (byModel != null) {
+                    byModel.remove(rootKey.node());
+                }
+            } else {
+                roots.computeIfAbsent(rootKey.model(), ignored -> new TreeMap<>()).put(rootKey.node(), workingRoot);
+            }
+        }
+        return new Manifest(candidateModels, roots);
+    }
+
+    private static Set<String> resolveSelectedModels(List<String> requestedModels, Manifest workingManifest, Manifest headManifest) {
+        final var ids = new TreeSet<String>();
+        for (final String model : requestedModels) {
+            ids.add(resolveModelId(model, workingManifest, headManifest));
+        }
+        return ids;
+    }
+
+    private static Set<RootKey> resolveSelectedRoots(List<RootKeyDto> requestedRoots, Manifest workingManifest, Manifest headManifest) {
+        final var keys = new TreeSet<RootKey>();
+        for (final RootKeyDto entry : requestedRoots) {
+            if (entry == null) {
+                throw new InvalidInputException("Root key is required.");
+            }
+            final String modelId = resolveModelId(entry.getModel(), workingManifest, headManifest);
+            final String rootId = requiredText(entry.getNode(), "Root node ID", 200);
+            final var rootKey = new RootKey(modelId, rootId);
+            if (workingManifest.root(rootKey) == null && headManifest.root(rootKey) == null) {
+                throw new NotFoundException("Root was not found in this branch.");
+            }
+            keys.add(rootKey);
+        }
+        return keys;
+    }
+
+    private static String resolveModelId(String input, Manifest workingManifest, Manifest headManifest) {
+        final String value = requiredText(input, "Model identifier", 512);
+        return findModel(workingManifest, value).or(() -> findModel(headManifest, value)).map(ModelInfo::id)
+                .orElseThrow(() -> new NotFoundException("Model was not found in this branch."));
+    }
+
+    private static Optional<ModelInfo> findModel(Manifest manifest, String idOrReference) {
+        final ModelInfo direct = manifest.models().get(idOrReference);
+        if (direct != null) {
+            return Optional.of(direct);
+        }
+        return manifest.models().values().stream().filter(model -> Objects.equals(model.reference(), idOrReference)).findFirst();
+    }
+
+    private static int changedModelCount(Map<String, ModelInfo> before, Map<String, ModelInfo> after) {
+        final var ids = new TreeSet<>(before.keySet());
+        ids.addAll(after.keySet());
+        int changed = 0;
+        for (final String id : ids) {
+            if (!Objects.equals(before.get(id), after.get(id))) {
+                changed++;
+            }
+        }
+        return changed;
     }
 
     @Override

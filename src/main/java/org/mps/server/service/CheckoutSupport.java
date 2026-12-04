@@ -26,7 +26,11 @@ final class CheckoutSupport {
     }
 
     static BranchCheckout published(BranchCheckout previous, String head) {
-        final WorkingCopyState state = new WorkingCopyState(previous.state().epoch(), previous.state().revision() + 1, head, 0, 0, false);
+        return published(previous, head, 0, 0);
+    }
+
+    static BranchCheckout published(BranchCheckout previous, String head, long pendingEdits, int changedRoots) {
+        final WorkingCopyState state = new WorkingCopyState(previous.state().epoch(), previous.state().revision() + 1, head, pendingEdits, changedRoots, false);
         return new BranchCheckout(previous.key(), previous.name(), previous.sequence() + 1, state, Manifest.empty(), state.revision(), Map.of());
     }
 

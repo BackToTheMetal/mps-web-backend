@@ -50,6 +50,13 @@ public interface ModelStorageRepository {
             List<Diagnostic> diagnostics) {
     }
 
+    record PartialCommit(
+            BlockSnapshots.Encoded toCandidate,
+            boolean commitModelsChanged,
+            BlockSnapshots.Encoded toWorking,
+            boolean restoreModelsChanged) {
+    }
+
     List<RepositoryInfo> listRepositories();
 
     RepositoryInfo requireRepository(String repoId);
@@ -98,7 +105,11 @@ public interface ModelStorageRepository {
 
     void discardWorkingChanges(BranchCheckout expected, BranchCheckout reset, Receipt receipt);
 
-    void commitWorkingCopy(BranchCheckout expected, BranchCheckout next, CommitInfo commit, Receipt receipt, ProjectBatch feed);
+    default void commitWorkingCopy(BranchCheckout expected, BranchCheckout next, CommitInfo commit, Receipt receipt, ProjectBatch feed) {
+        commitWorkingCopy(expected, next, commit, receipt, feed, null);
+    }
+
+    void commitWorkingCopy(BranchCheckout expected, BranchCheckout next, CommitInfo commit, Receipt receipt, ProjectBatch feed, PartialCommit partial);
 
     MergeOutcome mergeBranches(BranchCheckout expectedTarget, BranchKey sourceKey, String sourceHeadCommitId, CommitInfo mergeCommit, BranchCheckout nextTarget, Receipt receipt,
             BiFunction<Manifest, Map<RootKey, Map<String, String>>, MergeCandidate> semanticValidator);
