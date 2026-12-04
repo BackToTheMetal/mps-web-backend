@@ -24,6 +24,13 @@ public interface LanguageProvider {
         return null;
     }
 
+    /**
+     * Optional MPS platform plugins required by this provider, mapped from plugin folder name to plugin ID.
+     */
+    default Map<String, String> mpsPlugins() {
+        return Map.of();
+    }
+
     default List<String> importedModels() {
         return List.of();
     }

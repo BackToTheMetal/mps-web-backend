@@ -13,7 +13,7 @@ jobs:
     env:
       MPS_VERSION: "2026.1.2"
       MPS_BUILD: "261.27258.1085"
-      AGREEMENT_STAGE_DIR: "${{ github.workspace }}/build/samples"
+      MINDMAP_STAGE_DIR: "${{ github.workspace }}/plugins/mindmap/target/mps"
 
     steps:
       - name: Checkout repository
@@ -69,43 +69,32 @@ jobs:
             "$MPS_CACHE_DIR/product-info.json"
           echo "MPS_HOME=$MPS_CACHE_DIR" >> "$GITHUB_ENV"
 
-      - name: Cache compiled Agreement sample languages
-        id: agreement-cache
+      - name: Build and install server artifact for plugins
+        run: mvn -B install -DskipTests
+
+      - name: Cache compiled MindMap MPS language
+        id: mindmap-cache
         uses: actions/cache@v4
         with:
-          path: ${{ env.AGREEMENT_STAGE_DIR }}
-          key: agreement-samples-${{ env.MPS_VERSION }}-${{ env.MPS_BUILD }}-${{ hashFiles('scripts/agreement.xml') }}
+          path: ${{ env.MINDMAP_STAGE_DIR }}
+          key: mindmap-mps-${{ env.MPS_VERSION }}-${{ env.MPS_BUILD }}-${{ hashFiles('plugins/mindmap/mps/**', 'plugins/mindmap/scripts/mindmap.xml') }}
 
-      - name: Prepare Agreement and FormulaLanguage samples
-        if: steps.agreement-cache.outputs.cache-hit != 'true'
+      - name: Compile MindMap MPS language
+        if: steps.mindmap-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          mkdir -p "$AGREEMENT_STAGE_DIR"
-          if [ -d "$MPS_HOME/samples/agreement" ] && [ -d "$MPS_HOME/samples/formulaLanguage" ]; then
-            cp -a "$MPS_HOME/samples/agreement" "$AGREEMENT_STAGE_DIR/agreement"
-            cp -a "$MPS_HOME/samples/formulaLanguage" "$AGREEMENT_STAGE_DIR/formulaLanguage"
-          else
-            rm -rf /tmp/mps-samples
-            git clone --depth 1 --filter=blob:none --sparse --branch "mps-${MPS_VERSION}" https://github.com/JetBrains/MPS.git /tmp/mps-samples \
-              || { rm -rf /tmp/mps-samples && git clone --depth 1 --filter=blob:none --sparse https://github.com/JetBrains/MPS.git /tmp/mps-samples; }
-            git -C /tmp/mps-samples sparse-checkout set samples/agreement samples/formulaLanguage
-            cp -a /tmp/mps-samples/samples/agreement "$AGREEMENT_STAGE_DIR/agreement"
-            cp -a /tmp/mps-samples/samples/formulaLanguage "$AGREEMENT_STAGE_DIR/formulaLanguage"
-            rm -rf /tmp/mps-samples
-          fi
-
+          rm -rf "$MINDMAP_STAGE_DIR"
+          mkdir -p "$MINDMAP_STAGE_DIR" "${{ github.workspace }}/plugins/mindmap/target/make-log"
+          cp -a "${{ github.workspace }}/plugins/mindmap/mps/." "$MINDMAP_STAGE_DIR/"
           ANT_CP="$MPS_HOME/lib/ant/lib/*:$MPS_HOME/lib/*:$MPS_HOME/lib/mpsant/*"
-          mkdir -p "${{ github.workspace }}/build/agreement-make/log"
           "$MPS_HOME/jbr/bin/java" -cp "$ANT_CP" org.apache.tools.ant.Main \
-            -f "${{ github.workspace }}/scripts/agreement.xml" \
+            -f "${{ github.workspace }}/plugins/mindmap/scripts/mindmap.xml" \
             "-Dmps.home=$MPS_HOME" \
-            "-Dagreement.project=$AGREEMENT_STAGE_DIR/agreement" \
-            "-Dmake.log=${{ github.workspace }}/build/agreement-make/log"
+            "-Dmindmap.project=$MINDMAP_STAGE_DIR" \
+            "-Dmake.log=${{ github.workspace }}/plugins/mindmap/target/make-log"
 
-      - name: Export AGREEMENT_HOME
-        run: |
-          echo "AGREEMENT_HOME=$AGREEMENT_STAGE_DIR/agreement" >> "$GITHUB_ENV"
-          echo "MPS_TEST_AGREEMENT_HOME=$AGREEMENT_STAGE_DIR/agreement" >> "$GITHUB_ENV"
+      - name: Build MindMap test plugin JAR
+        run: mvn -B -f plugins/mindmap/pom.xml package -DskipTests
 
       - name: Install Dolt and start SQL server
         run: |
@@ -131,6 +120,8 @@ jobs:
           MPS_TEST_DOLT_URL: jdbc:mysql://127.0.0.1:3307/
           MPS_TEST_DOLT_USER: root
           MPS_TEST_DOLT_PASSWORD: ""
+          MPS_TEST_PLUGIN_DIRECTORY: "${{ github.workspace }}/plugins/mindmap/target"
+          MPS_TEST_MINDMAP_HOME: "${{ env.MINDMAP_STAGE_DIR }}"
         run: mvn -B verify
 
       - name: Stop Dolt SQL server

@@ -28,7 +28,6 @@ mps:
     pool-size: 16
     pool-timeout-ms: 5000
     block-bytes: 1024
-    agreement-home: ${AGREEMENT_HOME:}
     plugin-directory: ""
     editor-origin: ""
     editor-web-home: ""

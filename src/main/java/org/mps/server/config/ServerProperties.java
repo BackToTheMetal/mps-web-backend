@@ -16,7 +16,6 @@ public record ServerProperties(
         @Min(1) int poolSize,
         @Min(250) long poolTimeoutMs,
         @Min(256) int blockBytes,
-        String agreementHome,
         String pluginDirectory,
         String editorOrigin,
         String editorWebHome,

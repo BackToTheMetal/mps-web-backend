@@ -83,16 +83,19 @@ public class MpsRuntime implements AutoCloseable {
     public MpsRuntime(ServerProperties config, ObjectProvider<LanguageProvider> builtInProviders) throws Exception {
         verifySdk();
         LogInitializer.init();
-        environment = new MpsEnvironment(EnvironmentConfig.emptyConfig().withBootstrapLibraries().withCorePlugin().withJavaPlugin());
+        pluginLoader = pluginLoader(config.pluginDirectory());
+        final var supplied = new ArrayList<LanguageProvider>();
+        builtInProviders.orderedStream().forEach(supplied::add);
+        ServiceLoader.load(LanguageProvider.class, pluginLoader).forEach(supplied::add);
+        final var envConfig = EnvironmentConfig.emptyConfig().withBootstrapLibraries().withCorePlugin().withJavaPlugin();
+        final String mpsHome = System.getProperty("idea.home.path");
+        supplied.forEach(plugin -> plugin.mpsPlugins().forEach((dir, id) -> envConfig.addPlugin(Path.of(mpsHome, "plugins", dir).toString(), id)));
+        environment = new MpsEnvironment(envConfig);
         environment.init();
         final var platform = environment.getPlatform();
         libraries = Objects.requireNonNull(platform.findComponent(MPSModuleRepository.class));
         registry = Objects.requireNonNull(platform.findComponent(LanguageRegistry.class));
-        pluginLoader = pluginLoader(config.pluginDirectory());
         try {
-            final var supplied = new ArrayList<LanguageProvider>();
-            builtInProviders.orderedStream().forEach(supplied::add);
-            ServiceLoader.load(LanguageProvider.class, pluginLoader).forEach(supplied::add);
             for (final var plugin : supplied) {
                 if (plugin.project() != null) {
                     final var path = plugin.project().toAbsolutePath().normalize();

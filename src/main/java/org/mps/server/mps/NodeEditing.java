@@ -65,7 +65,7 @@ public class NodeEditing {
             throw new InvalidInputException("Each edit requires a kind.");
         }
         return switch (edit.kind()) {
-            case "copyPlan", "instantiateTemplate" -> {
+            case "instantiateTemplate" -> {
                 final String providerId = edit.feature() != null && !edit.feature().id().isBlank() ? edit.feature().id()
                         : info.languages().keySet().stream().findFirst().orElse(null);
                 if (providerId == null || !info.languages().containsKey(providerId)) {

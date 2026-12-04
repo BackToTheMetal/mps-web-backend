@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project name="MindMap sample" default="make">
+  <taskdef resource="jetbrains/mps/build/ant/antlib.xml"/>
+  <target name="make">
+    <generate mpshome="${mps.home}" fork="true" failonerror="true" loglevel="info" targetJavaVersion="21">
+      <plugin path="${mps.home}/plugins/mps-core" id="jetbrains.mps.core"/>
+      <plugin path="${mps.home}/plugins/jetpad" id="jetbrains.jetpad"/>
+      <plugin path="${mps.home}/plugins/mps-diagram-editor" id="jetbrains.mps.editor.diagram"/>
+      <chunk>
+        <module file="${mindmap.project}/jetbrains.mps.samples.mindmaps/jetbrains.mps.samples.mindmaps.mpl"/>
+        <module file="${mindmap.project}/jetbrains.mps.samples.mindmaps.sandbox/jetbrains.mps.samples.mindmaps.sandbox.msd"/>
+      </chunk>
+      <jvmargs>
+        <arg value="-ea"/>
+        <arg value="-Didea.log.path=${make.log}"/>
+        <arg value="-Xmx2048m"/>
+      </jvmargs>
+    </generate>
+  </target>
+</project>

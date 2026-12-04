@@ -70,10 +70,9 @@ final class DoltTestHarness implements AutoCloseable {
 
         final Path run = directory.resolve("provision");
         final var args = new ArrayList<>(List.of("--provision", "--repository=Karate Test Repo"));
-        final String agreementHome = System.getenv().getOrDefault("MPS_TEST_AGREEMENT_HOME", System.getenv().getOrDefault("AGREEMENT_HOME", ""));
-        if (!agreementHome.isBlank()) {
-            args.add("--language=agreement");
-            args.add("--sample-plans");
+        if (!pluginDirectory().isBlank()) {
+            args.add("--language=mindmap");
+            args.add("--samples");
         }
         final Process provisioner = launch(run, args);
         assertTrue(provisioner.waitFor(90, TimeUnit.SECONDS), "Provisioning timed out.");
@@ -142,8 +141,37 @@ final class DoltTestHarness implements AutoCloseable {
         env.put("MPS_SERVER_DATABASE_USER", user);
         env.put("MPS_SERVER_DATABASE_PASSWORD", password);
         env.put("MPS_SERVER_DOLT_DATABASE", database);
-        env.put("AGREEMENT_HOME", System.getenv().getOrDefault("MPS_TEST_AGREEMENT_HOME", System.getenv().getOrDefault("AGREEMENT_HOME", "")));
+        env.put("MPS_SERVER_PLUGIN_DIRECTORY", pluginDirectory());
+        final String mindmap = mindmapHome();
+        if (!mindmap.isBlank()) {
+            env.put("MINDMAP_HOME", mindmap);
+        }
         return builder.start();
+    }
+
+    private static String pluginDirectory() throws IOException {
+        final String configured = System.getenv().getOrDefault("MPS_TEST_PLUGIN_DIRECTORY", System.getenv().getOrDefault("MPS_SERVER_PLUGIN_DIRECTORY", ""));
+        if (!configured.isBlank()) {
+            return configured;
+        }
+        final Path built = Path.of("plugins/mindmap/target").toAbsolutePath().normalize();
+        if (Files.isDirectory(built)) {
+            try (final var entries = Files.list(built)) {
+                if (entries.anyMatch(path -> path.toString().endsWith(".jar"))) {
+                    return built.toString();
+                }
+            }
+        }
+        return "";
+    }
+
+    private static String mindmapHome() {
+        final String configured = System.getenv().getOrDefault("MPS_TEST_MINDMAP_HOME", System.getenv().getOrDefault("MINDMAP_HOME", ""));
+        if (!configured.isBlank()) {
+            return configured;
+        }
+        final Path built = Path.of("plugins/mindmap/target/mps").toAbsolutePath().normalize();
+        return Files.isRegularFile(built.resolve(".mps/modules.xml")) ? built.toString() : "";
     }
 
     private String databaseUrl() {

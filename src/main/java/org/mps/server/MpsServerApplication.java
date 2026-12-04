@@ -35,10 +35,9 @@ public class MpsServerApplication {
             if (!arguments.containsOption("provision")) {
                 return;
             }
-            final boolean samples = arguments.containsOption("sample-plans");
-            final String defaultProvider = samples ? "agreement" : null;
-            final var result = repositories.provision(settings.getProperty("repository", "Default Repository"), settings.getProperty("model", "example.main"),
-                    settings.getProperty("language", defaultProvider), samples);
+            final boolean samples = arguments.containsOption("samples");
+            final String provider = settings.getProperty("language");
+            final var result = repositories.provision(settings.getProperty("repository", "Default Repository"), settings.getProperty("model", "example.main"), provider, samples);
             System.out.println(JsonCodec.write(result));
         };
     }

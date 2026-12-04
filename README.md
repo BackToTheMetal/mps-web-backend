@@ -10,7 +10,7 @@ Spring Boot (Java 21) REST server for collaborative, branch-based **JetBrains MP
   * `model/` — Pure domain types, semantic exceptions, `BlockLayout`, `BlockSnapshots`, and `MergeDiff`
   * `repository/` — `ModelStorageRepository`, `DoltSessionManager` (`mps-dolt-pool` HikariCP), and `DoltModelStorageRepository` (native Dolt branches, `AS OF` queries, `DOLT_DIFF`, `DOLT_MERGE`, `DOLT_RESET`, `DOLT_TAG`, and Dolt-ignored draft feeds/receipts)
   * `mps/` — `MpsRuntime`, `RepositoryRevision`, `MemoryModel`, `NodeCodec` (direct `SModel`/`SNode` mapping), `ModelTree`, `NodeEditing`, `CandidateValidator`, `LanguageProvider` SPI, and `LanguageUpgrades`
-  * `plugins/` — Decoupled `LanguageProvider` implementations (e.g., `AgreementProvider` when `AGREEMENT_HOME` is set)
+  * `plugins/mindmap/` — Standalone test `LanguageProvider` plugin (`MindMapPlugin`) bundling the compiled MPS MindMap sample language
   * `service/` — Business logic interfaces & implementations (`RepositoryService`, `ModelViewService`, `WorkingCopyService`, `PublicationService`, `ServerInfoService`)
   * `rest/` — Thin `@RestController`s, `RequestTraceFilter`, and `GlobalExceptionHandler`
 
