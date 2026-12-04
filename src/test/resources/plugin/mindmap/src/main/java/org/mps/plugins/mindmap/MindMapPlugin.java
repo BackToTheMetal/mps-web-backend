@@ -118,14 +118,14 @@ public class MindMapPlugin implements LanguageProvider {
             }
         } catch (URISyntaxException ignored) {
         }
-        candidates.add(Path.of("plugins/mindmap/target/mps"));
-        candidates.add(Path.of("plugins/mindmap/mps"));
+        candidates.add(Path.of("src/test/resources/plugin/mindmap/target/mps"));
+        candidates.add(Path.of("src/test/resources/plugin/mindmap/mps"));
         for (final Path candidate : candidates) {
             if (Files.isRegularFile(candidate.resolve(".mps/modules.xml"))) {
                 return candidate.toAbsolutePath().normalize();
             }
         }
-        return Path.of("plugins/mindmap/target/mps").toAbsolutePath().normalize();
+        return Path.of("src/test/resources/plugin/mindmap/target/mps").toAbsolutePath().normalize();
     }
 
     private static void issueIds(MemoryModel model, AstNode source, Map<String, String> ids) {

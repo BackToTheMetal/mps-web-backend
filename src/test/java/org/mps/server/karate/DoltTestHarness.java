@@ -154,7 +154,7 @@ final class DoltTestHarness implements AutoCloseable {
         if (!configured.isBlank()) {
             return configured;
         }
-        final Path built = Path.of("plugins/mindmap/target").toAbsolutePath().normalize();
+        final Path built = Path.of("src/test/resources/plugin/mindmap/target").toAbsolutePath().normalize();
         if (Files.isDirectory(built)) {
             try (final var entries = Files.list(built)) {
                 if (entries.anyMatch(path -> path.toString().endsWith(".jar"))) {
@@ -170,7 +170,7 @@ final class DoltTestHarness implements AutoCloseable {
         if (!configured.isBlank()) {
             return configured;
         }
-        final Path built = Path.of("plugins/mindmap/target/mps").toAbsolutePath().normalize();
+        final Path built = Path.of("src/test/resources/plugin/mindmap/target/mps").toAbsolutePath().normalize();
         return Files.isRegularFile(built.resolve(".mps/modules.xml")) ? built.toString() : "";
     }
 
