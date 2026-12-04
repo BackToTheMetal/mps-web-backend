@@ -48,7 +48,7 @@ Then root nodes include:
 | folder        | label           | concept |
 | Smoke/FolderA | Renamed MindMap | MindMap |
 | Smoke/FolderB | #nonblank       | MindMap |
-And properties of node rootA match:
+And node rootA has properties:
 | name | value           |
 | name | Renamed MindMap |
 When user #alice commits root rootA with message "Commit only rootA" as commit1
@@ -58,7 +58,7 @@ And commits include:
 | id      | message           | edits |
 | commit1 | Commit only rootA | 1     |
 And root rootA in commit commit1 has folder "Smoke/FolderA"
-And properties of node rootA in commit commit1 match:
+And node rootA in commit commit1 has properties:
 | name | value           |
 | name | Renamed MindMap |
 And root rootB has folder "Smoke/FolderB"

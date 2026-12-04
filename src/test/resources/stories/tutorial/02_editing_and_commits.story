@@ -18,7 +18,7 @@ Then root nodes include:
 | folder          | label            | concept |
 | Tutorial/First  | Tutorial Map One | MindMap |
 | Tutorial/Second | #nonblank        | MindMap |
-And properties of node firstRoot match:
+And node firstRoot has properties:
 | name | value            |
 | name | Tutorial Map One |
 
