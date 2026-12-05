@@ -266,11 +266,6 @@
         <constraints nullable="false"/>
       </column>
     </createTable>
-    <createIndex indexName="idx_catalog_acl_lookup" tableName="catalog_acl">
-      <column name="repo_id"/>
-      <column name="subject_type"/>
-      <column name="subject_id"/>
-    </createIndex>
     <modifySql dbms="mysql">
       <append value=" COLLATE utf8mb4_bin"/>
     </modifySql>
@@ -284,5 +279,13 @@
       <column name="pattern" value="catalog_acl"/>
       <column name="ignored" valueBoolean="true"/>
     </insert>
+  </changeSet>
+
+  <changeSet id="004b-create-catalog-acl-index" author="mps-server" dbms="mysql" objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+    <createIndex indexName="idx_catalog_acl_lookup" tableName="catalog_acl">
+      <column name="repo_id"/>
+      <column name="subject_type"/>
+      <column name="subject_id"/>
+    </createIndex>
   </changeSet>
 </databaseChangeLog>
