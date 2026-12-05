@@ -55,6 +55,7 @@ public class SecurityConfiguration {
     public HttpFirewall httpFirewall() {
         final var firewall = new StrictHttpFirewall();
         firewall.setAllowUrlEncodedSlash(true);
+        firewall.setAllowUrlEncodedPercent(true);
         return firewall;
     }
 

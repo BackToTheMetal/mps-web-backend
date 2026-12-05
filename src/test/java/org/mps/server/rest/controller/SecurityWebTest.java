@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 
@@ -87,5 +88,12 @@ class SecurityWebTest {
                                 + entry.getModelId() + "\",\"folderPrefix\":\"Team/Alice\",\"permission\":\"WRITE\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.permission").value("WRITE"));
+    }
+
+    @Test
+    void allowsUrlEncodedSlashInBranchName() throws Exception {
+        mockMvc.perform(get(URI.create("/api/repositories/" + REPO_ID + "/branches/work%2Ftest/working-copy"))
+                        .with(jwt().jwt(j -> j.subject("admin"))))
+                .andExpect(status().isNotFound());
     }
 }
