@@ -17,6 +17,7 @@ import org.mps.server.model.Manifest;
 import org.mps.server.model.ModelInfo;
 import org.mps.server.model.NotFoundException;
 import org.mps.server.model.PageResult;
+import org.mps.server.model.Permission;
 import org.mps.server.model.RootKey;
 import org.mps.server.mps.MemoryModel;
 import org.mps.server.mps.MpsRuntime;
@@ -35,6 +36,7 @@ import org.mps.server.rest.dto.RootDto;
 import org.mps.server.rest.dto.SnapshotDto;
 import org.mps.server.rest.dto.StateDto;
 import org.mps.server.rest.dto.TargetChoiceDto;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -54,13 +56,20 @@ public class ModelViewServiceImpl implements ModelViewService {
     private final ModelStorageRepository store;
     private final MpsRuntime runtime;
     private final NodeEditing editing;
+    private final AuthorizationService authorization;
     private final ReentrantLock cacheLock = new ReentrantLock();
     private final Map<CommitCacheKey, CachedRevision> commitCache = new LinkedHashMap<>(16, 0.75f, true);
 
     public ModelViewServiceImpl(ModelStorageRepository store, MpsRuntime runtime, NodeEditing editing) {
+        this(store, runtime, editing, AuthorizationService.disabled(store));
+    }
+
+    @Autowired
+    public ModelViewServiceImpl(ModelStorageRepository store, MpsRuntime runtime, NodeEditing editing, AuthorizationService authorization) {
         this.store = store;
         this.runtime = runtime;
         this.editing = editing;
+        this.authorization = authorization;
     }
 
     @Override
@@ -101,8 +110,12 @@ public class ModelViewServiceImpl implements ModelViewService {
     @Override
     public List<ModelInfoDto> commitModels(String repo, String commit) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.READ);
         final String commitId = uuid(commit, "commit ID");
-        return store.requireRevision(repoId, commitId).manifest().models().values().stream().map(DtoConverter::toDto).toList();
+        return store.requireRevision(repoId, commitId).manifest().models().values().stream()
+                .filter(m -> authorization.canRead(repoId, m.id(), null, null))
+                .map(DtoConverter::toDto)
+                .toList();
     }
 
     @Override
@@ -111,8 +124,13 @@ public class ModelViewServiceImpl implements ModelViewService {
         final String commitId = uuid(commit, "commit ID");
         final Manifest manifest = store.requireRevision(repoId, commitId).manifest();
         final ModelInfo info = resolveModel(repoId, manifest, model);
+        authorization.requireModel(repoId, info.id(), Permission.READ);
         final Map<RootKey, AstRoot> roots = store.readRevisionModelRoots(repoId, commitId, info.id());
-        return new ModelSnapshotDto(DtoConverter.toDto(info), roots.values().stream().map(DtoConverter::toDto).toList());
+        final var visibleRoots = roots.entrySet().stream()
+                .filter(e -> authorization.canRead(repoId, info.id(), e.getValue().folder(), e.getKey().node()))
+                .map(e -> DtoConverter.toDto(e.getValue()))
+                .toList();
+        return new ModelSnapshotDto(DtoConverter.toDto(info), visibleRoots);
     }
 
     @Override
@@ -121,7 +139,11 @@ public class ModelViewServiceImpl implements ModelViewService {
         final String commitId = uuid(commit, "commit ID");
         final Manifest manifest = store.requireRevision(repoId, commitId).manifest();
         final ModelInfo info = resolveModel(repoId, manifest, model);
-        return DtoConverter.toRootPageDto(PageResult.slice(manifest.summaries(info.id()), offset, limit));
+        authorization.requireModel(repoId, info.id(), Permission.READ);
+        final var visible = manifest.summaries(info.id()).stream()
+                .filter(s -> authorization.canRead(repoId, info.id(), s.folder(), s.id()))
+                .toList();
+        return DtoConverter.toRootPageDto(PageResult.slice(visible, offset, limit));
     }
 
     @Override
@@ -130,7 +152,9 @@ public class ModelViewServiceImpl implements ModelViewService {
         final String commitId = uuid(commit, "commit ID");
         final Manifest manifest = store.requireRevision(repoId, commitId).manifest();
         final ModelInfo info = resolveModel(repoId, manifest, model);
-        return DtoConverter.toDto(store.readRevisionRoot(repoId, commitId, new RootKey(info.id(), root)));
+        final AstRoot data = store.readRevisionRoot(repoId, commitId, new RootKey(info.id(), root));
+        authorization.requireRoot(repoId, info.id(), data.folder(), root, Permission.READ);
+        return DtoConverter.toDto(data);
     }
 
     @Override
@@ -141,6 +165,9 @@ public class ModelViewServiceImpl implements ModelViewService {
             final ModelInfo info = resolveModel(repoId, manifest, model);
             final MemoryModel selected = view.model(info.id());
             requireNode(selected, node, model == null);
+            final var containingRoot = selected.getNode(NodeCodec.parseId(node)).getContainingRoot();
+            final String rootId = NodeCodec.id(containingRoot);
+            authorization.requireRoot(repoId, info.id(), org.mps.server.mps.ModelTree.folder(containingRoot), rootId, Permission.READ);
             return editing.details(selected, info, node);
         });
     }
@@ -148,6 +175,7 @@ public class ModelViewServiceImpl implements ModelViewService {
     @Override
     public StateDto workingCopyStatus(String repo, String branch) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.READ);
         return DtoConverter.toDto(store.requireCheckout(new BranchKey(repoId, branch)).state());
     }
 
@@ -158,28 +186,41 @@ public class ModelViewServiceImpl implements ModelViewService {
         final var checkout = store.requireCheckout(key);
         final Manifest manifest = store.readWorkingManifest(key);
         final ModelInfo info = resolveModel(repoId, manifest, null);
+        authorization.requireModel(repoId, info.id(), Permission.READ);
         final Map<RootKey, AstRoot> roots = store.readWorkingModelRoots(key, info.id());
-        return new SnapshotDto(info.reference(), DtoConverter.toDto(checkout.state()), roots.values().stream().map(DtoConverter::toDto).toList());
+        final var visibleRoots = roots.entrySet().stream()
+                .filter(e -> authorization.canRead(repoId, info.id(), e.getValue().folder(), e.getKey().node()))
+                .map(e -> DtoConverter.toDto(e.getValue()))
+                .toList();
+        return new SnapshotDto(info.reference(), DtoConverter.toDto(checkout.state()), visibleRoots);
     }
 
     @Override
     public ProjectSnapshotDto workingCopyProjectSnapshot(String repo, String branch) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.READ);
         final var key = new BranchKey(repoId, branch);
         final var checkout = store.requireCheckout(key);
         final Manifest manifest = store.readWorkingManifest(key);
         final Map<RootKey, AstRoot> allRoots = store.readAllWorkingRoots(key);
-        final var snapshots = manifest.models().values().stream().map(info -> {
-            runtime.requireCompatible(info);
-            final var modelRoots = allRoots.entrySet().stream().filter(e -> e.getKey().model().equals(info.id())).map(e -> DtoConverter.toDto(e.getValue())).toList();
-            return new ModelSnapshotDto(DtoConverter.toDto(info), modelRoots);
-        }).toList();
+        final var snapshots = manifest.models().values().stream()
+                .filter(info -> authorization.canRead(repoId, info.id(), null, null))
+                .map(info -> {
+                    runtime.requireCompatible(info);
+                    final var modelRoots = allRoots.entrySet().stream()
+                            .filter(e -> e.getKey().model().equals(info.id()))
+                            .filter(e -> authorization.canRead(repoId, info.id(), e.getValue().folder(), e.getKey().node()))
+                            .map(e -> DtoConverter.toDto(e.getValue()))
+                            .toList();
+                    return new ModelSnapshotDto(DtoConverter.toDto(info), modelRoots);
+                }).toList();
         return new ProjectSnapshotDto(DtoConverter.toDto(checkout.state()), snapshots);
     }
 
     @Override
     public FeedDto workingCopyChanges(String repo, String branch, String epoch, long since) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.READ);
         final var key = new BranchKey(repoId, branch);
         final Manifest manifest = store.readWorkingManifest(key);
         final ModelInfo info = resolveModel(repoId, manifest, null);
@@ -190,15 +231,20 @@ public class ModelViewServiceImpl implements ModelViewService {
     @Override
     public ProjectFeedDto workingCopyProjectChanges(String repo, String branch, String epoch, long since) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.READ);
         return DtoConverter.toDto(store.readChanges(new BranchKey(repoId, branch), epoch, since));
     }
 
     @Override
     public List<ModelInfoDto> workingCopyModels(String repo, String branch) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.READ);
         final var key = new BranchKey(repoId, branch);
         store.requireCheckout(key);
-        return store.readWorkingManifest(key).models().values().stream().map(DtoConverter::toDto).toList();
+        return store.readWorkingManifest(key).models().values().stream()
+                .filter(m -> authorization.canRead(repoId, m.id(), null, null))
+                .map(DtoConverter::toDto)
+                .toList();
     }
 
     @Override
@@ -208,8 +254,13 @@ public class ModelViewServiceImpl implements ModelViewService {
         store.requireCheckout(key);
         final Manifest manifest = store.readWorkingManifest(key);
         final ModelInfo info = resolveModel(repoId, manifest, model);
+        authorization.requireModel(repoId, info.id(), Permission.READ);
         final Map<RootKey, AstRoot> roots = store.readWorkingModelRoots(key, info.id());
-        return new ModelSnapshotDto(DtoConverter.toDto(info), roots.values().stream().map(DtoConverter::toDto).toList());
+        final var visibleRoots = roots.entrySet().stream()
+                .filter(e -> authorization.canRead(repoId, info.id(), e.getValue().folder(), e.getKey().node()))
+                .map(e -> DtoConverter.toDto(e.getValue()))
+                .toList();
+        return new ModelSnapshotDto(DtoConverter.toDto(info), visibleRoots);
     }
 
     @Override
@@ -219,7 +270,11 @@ public class ModelViewServiceImpl implements ModelViewService {
         store.requireCheckout(key);
         final Manifest manifest = store.readWorkingManifest(key);
         final ModelInfo info = resolveModel(repoId, manifest, model);
-        return DtoConverter.toRootPageDto(PageResult.slice(manifest.summaries(info.id()), offset, limit));
+        authorization.requireModel(repoId, info.id(), Permission.READ);
+        final var visible = manifest.summaries(info.id()).stream()
+                .filter(s -> authorization.canRead(repoId, info.id(), s.folder(), s.id()))
+                .toList();
+        return DtoConverter.toRootPageDto(PageResult.slice(visible, offset, limit));
     }
 
     @Override
@@ -229,7 +284,9 @@ public class ModelViewServiceImpl implements ModelViewService {
         store.requireCheckout(key);
         final Manifest manifest = store.readWorkingManifest(key);
         final ModelInfo info = resolveModel(repoId, manifest, model);
-        return DtoConverter.toDto(store.readWorkingRoot(key, new RootKey(info.id(), root)));
+        final AstRoot data = store.readWorkingRoot(key, new RootKey(info.id(), root));
+        authorization.requireRoot(repoId, info.id(), data.folder(), root, Permission.READ);
+        return DtoConverter.toDto(data);
     }
 
     @Override
@@ -243,6 +300,8 @@ public class ModelViewServiceImpl implements ModelViewService {
         return applyTemporary(manifest, roots, view -> {
             final MemoryModel selected = view.model(info.id());
             requireNode(selected, node, model == null);
+            final var containingRoot = selected.getNode(NodeCodec.parseId(node)).getContainingRoot();
+            authorization.requireRoot(repoId, info.id(), org.mps.server.mps.ModelTree.folder(containingRoot), NodeCodec.id(containingRoot), Permission.READ);
             return editing.details(selected, info, node);
         });
     }
@@ -258,6 +317,8 @@ public class ModelViewServiceImpl implements ModelViewService {
         return applyTemporary(manifest, roots, view -> {
             final MemoryModel selected = view.model(info.id());
             requireNode(selected, node, model == null);
+            final var containingRoot = selected.getNode(NodeCodec.parseId(node)).getContainingRoot();
+            authorization.requireRoot(repoId, info.id(), org.mps.server.mps.ModelTree.folder(containingRoot), NodeCodec.id(containingRoot), Permission.READ);
             return editing.targets(selected, node, ref, query);
         });
     }

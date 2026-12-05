@@ -19,6 +19,7 @@ import org.mps.server.model.Manifest;
 import org.mps.server.model.MergeDiff;
 import org.mps.server.model.ModelInfo;
 import org.mps.server.model.NotFoundException;
+import org.mps.server.model.Permission;
 import org.mps.server.model.RepositoryInfo;
 import org.mps.server.model.RootData;
 import org.mps.server.model.RootKey;
@@ -32,6 +33,7 @@ import org.mps.server.rest.dto.ForkRequestDto;
 import org.mps.server.rest.dto.MergeNodeDto;
 import org.mps.server.rest.dto.PageCommitDto;
 import org.mps.server.rest.dto.RepositoryDto;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -41,29 +43,44 @@ public class RepositoryServiceImpl implements RepositoryService {
     private final CandidateValidator validator;
     private final BlockSnapshots blocks;
     private final WorkingCopyService workingCopies;
+    private final AuthorizationService authorization;
 
     public RepositoryServiceImpl(ModelStorageRepository store, MpsRuntime runtime, CandidateValidator validator, BlockSnapshots blocks, WorkingCopyService workingCopies) {
+        this(store, runtime, validator, blocks, workingCopies, AuthorizationService.disabled(store));
+    }
+
+    @Autowired
+    public RepositoryServiceImpl(ModelStorageRepository store, MpsRuntime runtime, CandidateValidator validator, BlockSnapshots blocks, WorkingCopyService workingCopies,
+            AuthorizationService authorization) {
         this.store = store;
         this.runtime = runtime;
         this.validator = validator;
         this.blocks = blocks;
         this.workingCopies = workingCopies;
+        this.authorization = authorization;
     }
 
     @Override
     public List<RepositoryDto> listRepositories() {
-        return store.listRepositories().stream().map(DtoConverter::toDto).toList();
+        final var all = store.listRepositories();
+        if (!authorization.enabled()) {
+            return all.stream().map(DtoConverter::toDto).toList();
+        }
+        final var allowed = authorization.accessibleRepositories();
+        return all.stream().filter(repo -> allowed.contains(repo.id())).map(DtoConverter::toDto).toList();
     }
 
     @Override
     public List<BranchDto> listBranches(String repo) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.READ);
         return store.listBranches(repoId).stream().map(DtoConverter::toDto).toList();
     }
 
     @Override
     public BranchDto forkBranch(String repo, ForkRequestDto request) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.WRITE);
         final String name = validBranchName(request.getName());
         final String commitId = uuid(request.getCommit(), "commit ID");
         store.requireRevision(repoId, commitId);
@@ -77,6 +94,7 @@ public class RepositoryServiceImpl implements RepositoryService {
             throw new InvalidInputException("Discard must be true or false.");
         }
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.ADMIN);
         final var key = new BranchKey(repoId, branch);
         if ("main".equalsIgnoreCase(branch)) {
             throw new ConflictException("The repository's main branch cannot be deleted.");
@@ -99,12 +117,14 @@ public class RepositoryServiceImpl implements RepositoryService {
     @Override
     public PageCommitDto commitHistory(String repo, String branch, int offset, int limit) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.READ);
         return DtoConverter.toCommitPageDto(store.commitHistory(new BranchKey(repoId, branch), offset, limit));
     }
 
     @Override
     public CommitDto getCommit(String repo, String commit) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.READ);
         final String commitId = uuid(commit, "commit ID");
         return DtoConverter.toDto(store.requireRevision(repoId, commitId).commit());
     }
@@ -112,6 +132,7 @@ public class RepositoryServiceImpl implements RepositoryService {
     @Override
     public List<MergeNodeDto> mergeDetails(String repo, String model, String root, String before, String after, String target) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.READ);
         final String beforeId = uuid(before, "before commit ID");
         final String afterId = uuid(after, "after commit ID");
         final String targetId = target == null ? null : uuid(target, "target commit ID");

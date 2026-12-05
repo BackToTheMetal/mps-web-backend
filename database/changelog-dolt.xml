@@ -241,4 +241,48 @@
       CALL DOLT_COMMIT('--skip-empty', '-m', 'Initialize MPS Model Server Dolt baseline', '--author', 'MPS Model Server &lt;mps-server@localhost&gt;');
     </sql>
   </changeSet>
+
+  <changeSet id="004-create-catalog-acl" author="mps-server" objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+    <createTable tableName="catalog_acl" ifNotExists="true">
+      <column name="id" type="CHAR(36)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="repo_id" type="CHAR(36)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="subject_type" type="VARCHAR(16)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="subject_id" type="VARCHAR(255)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="scope_type" type="VARCHAR(16)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="model_id" type="CHAR(36)"/>
+      <column name="folder_prefix" type="VARCHAR(512)"/>
+      <column name="root_id" type="VARCHAR(128)"/>
+      <column name="permission" type="VARCHAR(16)">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+    <createIndex indexName="idx_catalog_acl_lookup" tableName="catalog_acl">
+      <column name="repo_id"/>
+      <column name="subject_type"/>
+      <column name="subject_id"/>
+    </createIndex>
+    <modifySql dbms="mysql">
+      <append value=" COLLATE utf8mb4_bin"/>
+    </modifySql>
+  </changeSet>
+
+  <changeSet id="004a-ignore-catalog-acl" author="mps-server" dbms="mysql">
+    <delete tableName="dolt_ignore">
+      <where>pattern = 'catalog_acl'</where>
+    </delete>
+    <insert tableName="dolt_ignore">
+      <column name="pattern" value="catalog_acl"/>
+      <column name="ignored" valueBoolean="true"/>
+    </insert>
+  </changeSet>
 </databaseChangeLog>

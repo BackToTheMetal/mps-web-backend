@@ -19,6 +19,9 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiFunction;
 
+import org.mps.server.model.AclEntry;
+import org.mps.server.model.AclScope;
+import org.mps.server.model.AclSubjectType;
 import org.mps.server.model.Ancestry;
 import org.mps.server.model.AstRoot;
 import org.mps.server.model.BlockSnapshots;
@@ -38,6 +41,7 @@ import org.mps.server.model.MergeRootChange;
 import org.mps.server.model.ModelInfo;
 import org.mps.server.model.NotFoundException;
 import org.mps.server.model.PageResult;
+import org.mps.server.model.Permission;
 import org.mps.server.model.ProjectBatch;
 import org.mps.server.model.ProjectFeed;
 import org.mps.server.model.Receipt;
@@ -186,6 +190,105 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
     public Optional<RepositoryInfo> findRepositoryByName(String name) {
         return sessions.connect(connection -> Optional.ofNullable(first(connection, "SELECT id, name, default_model_ref FROM catalog_repository WHERE name = ?",
                 row -> new RepositoryInfo(row.getString(1), row.getString(2), row.getString(3)), name)));
+    }
+
+    @Override
+    public List<AclEntry> listRepositoryAcls(String repoId) {
+        return sessions.connect(connection -> {
+            requireRepository(connection, repoId);
+            return rows(connection,
+                    "SELECT id, repo_id, subject_type, subject_id, scope_type, model_id, folder_prefix, root_id, permission "
+                            + "FROM catalog_acl WHERE repo_id = ? ORDER BY scope_type, subject_type, subject_id, id",
+                    DoltModelStorageRepository::readAclRow, repoId);
+        });
+    }
+
+    @Override
+    public List<AclEntry> findPrincipalAcls(String repoId, String userId, Set<String> groups) {
+        return sessions.connect(connection -> {
+            requireRepository(connection, repoId);
+            final var params = new ArrayList<Object>();
+            params.add(repoId);
+            params.add(userId);
+            final var sql = new StringBuilder(
+                    "SELECT id, repo_id, subject_type, subject_id, scope_type, model_id, folder_prefix, root_id, permission "
+                            + "FROM catalog_acl WHERE repo_id = ? AND ((subject_type = 'USER' AND subject_id = ?)");
+            if (groups != null && !groups.isEmpty()) {
+                sql.append(" OR (subject_type = 'GROUP' AND subject_id IN (");
+                int i = 0;
+                for (final String group : groups) {
+                    if (i++ > 0) {
+                        sql.append(", ");
+                    }
+                    sql.append('?');
+                    params.add(group);
+                }
+                sql.append("))");
+            }
+            sql.append(')');
+            return rows(connection, sql.toString(), DoltModelStorageRepository::readAclRow, params.toArray());
+        });
+    }
+
+    @Override
+    public Set<String> listAccessibleRepositoryIds(String userId, Set<String> groups) {
+        return sessions.connect(connection -> {
+            final var params = new ArrayList<Object>();
+            params.add(userId);
+            final var sql = new StringBuilder(
+                    "SELECT DISTINCT repo_id FROM catalog_acl WHERE permission <> 'DENY' AND ((subject_type = 'USER' AND subject_id = ?)");
+            if (groups != null && !groups.isEmpty()) {
+                sql.append(" OR (subject_type = 'GROUP' AND subject_id IN (");
+                int i = 0;
+                for (final String group : groups) {
+                    if (i++ > 0) {
+                        sql.append(", ");
+                    }
+                    sql.append('?');
+                    params.add(group);
+                }
+                sql.append("))");
+            }
+            sql.append(')');
+            return Set.copyOf(rows(connection, sql.toString(), row -> row.getString(1), params.toArray()));
+        });
+    }
+
+    @Override
+    public void saveAcl(AclEntry entry) {
+        sessions.connect(connection -> {
+            requireRepository(connection, entry.repoId());
+            transaction(connection, tx -> {
+                update(tx,
+                        "REPLACE INTO catalog_acl (id, repo_id, subject_type, subject_id, scope_type, model_id, folder_prefix, root_id, permission) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        entry.id(), entry.repoId(), entry.subjectType().name(), entry.subjectId(), entry.scopeType().name(),
+                        entry.modelId(), entry.folderPrefix(), entry.rootId(), entry.permission().name());
+                return null;
+            });
+            return null;
+        });
+    }
+
+    @Override
+    public boolean deleteAcl(String repoId, String aclId) {
+        return sessions.connect(connection -> {
+            requireRepository(connection, repoId);
+            return transaction(connection, tx -> update(tx, "DELETE FROM catalog_acl WHERE repo_id = ? AND id = ?", repoId, aclId) > 0);
+        });
+    }
+
+    private static AclEntry readAclRow(java.sql.ResultSet row) throws java.sql.SQLException {
+        return new AclEntry(
+                row.getString(1),
+                row.getString(2),
+                AclSubjectType.valueOf(row.getString(3)),
+                row.getString(4),
+                AclScope.valueOf(row.getString(5)),
+                row.getString(6),
+                row.getString(7),
+                row.getString(8),
+                Permission.valueOf(row.getString(9)));
     }
 
     @Override

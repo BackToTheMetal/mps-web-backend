@@ -11,11 +11,16 @@ tags:
   - name: Branches
   - name: Commits
   - name: WorkingCopy
+  - name: Permissions
+
+security:
+  - bearerAuth: []
 
 paths:
   /api/health:
     get:
       tags: [Server]
+      security: []
       operationId: health
       responses:
         '200':
@@ -997,7 +1002,61 @@ paths:
               schema:
                 $ref: '#/components/schemas/StateDto'
 
+  /api/repositories/{repo}/permissions:
+    get:
+      tags: [Permissions]
+      operationId: listPermissions
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+      responses:
+        '200':
+          description: Repository ACL entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AclEntryDto'
+    put:
+      tags: [Permissions]
+      operationId: upsertPermission
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AclGrantRequestDto'
+      responses:
+        '200':
+          description: Created or updated ACL entry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AclEntryDto'
+
+  /api/repositories/{repo}/permissions/{aclId}:
+    delete:
+      tags: [Permissions]
+      operationId: deletePermission
+      parameters:
+        - $ref: '#/components/parameters/RepoPath'
+        - name: aclId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: ACL entry removed
+
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   parameters:
     RepoPath:
       name: repo
@@ -1931,3 +1990,57 @@ components:
             $ref: '#/components/schemas/DiagnosticDto'
         requestId:
           type: string
+
+    PermissionLevelDto:
+      type: string
+      enum: [DENY, READ, WRITE, ADMIN]
+
+    AclSubjectTypeDto:
+      type: string
+      enum: [USER, GROUP]
+
+    AclScopeTypeDto:
+      type: string
+      enum: [REPOSITORY, MODEL, FOLDER, ROOT]
+
+    AclGrantRequestDto:
+      type: object
+      required: [subjectType, subjectId, scopeType, permission]
+      properties:
+        subjectType:
+          $ref: '#/components/schemas/AclSubjectTypeDto'
+        subjectId:
+          type: string
+        scopeType:
+          $ref: '#/components/schemas/AclScopeTypeDto'
+        modelId:
+          type: string
+        folderPrefix:
+          type: string
+        rootId:
+          type: string
+        permission:
+          $ref: '#/components/schemas/PermissionLevelDto'
+
+    AclEntryDto:
+      type: object
+      required: [id, repoId, subjectType, subjectId, scopeType, permission]
+      properties:
+        id:
+          type: string
+        repoId:
+          type: string
+        subjectType:
+          $ref: '#/components/schemas/AclSubjectTypeDto'
+        subjectId:
+          type: string
+        scopeType:
+          $ref: '#/components/schemas/AclScopeTypeDto'
+        modelId:
+          type: string
+        folderPrefix:
+          type: string
+        rootId:
+          type: string
+        permission:
+          $ref: '#/components/schemas/PermissionLevelDto'

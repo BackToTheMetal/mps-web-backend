@@ -26,6 +26,7 @@ import org.mps.server.model.Manifest;
 import org.mps.server.model.MergeConflict;
 import org.mps.server.model.ModelInfo;
 import org.mps.server.model.NotFoundException;
+import org.mps.server.model.Permission;
 import org.mps.server.model.ProjectBatch;
 import org.mps.server.model.RootData;
 import org.mps.server.model.RootKey;
@@ -45,6 +46,7 @@ import org.mps.server.rest.dto.UpgradePreviewDto;
 import org.mps.server.rest.dto.UpgradeRequestDto;
 import org.mps.server.rest.dto.UpgradeResultDto;
 import org.mps.server.rest.dto.UpgradeStepDto;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -74,15 +76,23 @@ public class PublicationServiceImpl implements PublicationService {
     private final LanguageUpgrades upgrades;
     private final BlockSnapshots blocks;
     private final WorkingCopyService workingCopies;
+    private final AuthorizationService authorization;
 
     public PublicationServiceImpl(ModelStorageRepository store, CandidateValidator validator, MpsRuntime runtime, LanguageUpgrades upgrades, BlockSnapshots blocks,
             WorkingCopyService workingCopies) {
+        this(store, validator, runtime, upgrades, blocks, workingCopies, AuthorizationService.disabled(store));
+    }
+
+    @Autowired
+    public PublicationServiceImpl(ModelStorageRepository store, CandidateValidator validator, MpsRuntime runtime, LanguageUpgrades upgrades, BlockSnapshots blocks,
+            WorkingCopyService workingCopies, AuthorizationService authorization) {
         this.store = store;
         this.validator = validator;
         this.runtime = runtime;
         this.upgrades = upgrades;
         this.blocks = blocks;
         this.workingCopies = workingCopies;
+        this.authorization = authorization;
     }
 
     private record CommitPlan(
@@ -136,6 +146,21 @@ public class PublicationServiceImpl implements PublicationService {
 
     private CommitPlan prepareFullCommit(BranchKey key, BranchCheckout copy) {
         final Manifest workingManifest = store.readWorkingManifest(key);
+        if (authorization.enabled()) {
+            final Manifest headManifest = store.requireRevision(key.repository(), copy.state().head()).manifest();
+            for (final RootKey rootKey : headManifest.changedRoots(workingManifest)) {
+                final var workingRoot = workingManifest.root(rootKey);
+                final var headRoot = headManifest.root(rootKey);
+                final String folder = workingRoot != null ? workingRoot.summary().folder() : headRoot.summary().folder();
+                authorization.requireRoot(key.repository(), rootKey.model(), folder, rootKey.node(), Permission.WRITE);
+            }
+            for (final String modelId : workingManifest.models().keySet()) {
+                if (!Objects.equals(workingManifest.models().get(modelId), headManifest.models().get(modelId))) {
+                    authorization.requireModel(key.repository(), modelId, Permission.WRITE);
+                }
+            }
+            authorization.requireRepository(key.repository(), Permission.WRITE);
+        }
         final Map<RootKey, AstRoot> roots = store.readAllWorkingRoots(key);
         validateCandidate(workingManifest.models(), roots);
         return new CommitPlan(Math.toIntExact(copy.state().pendingEdits()), 0, 0, null);
@@ -172,6 +197,17 @@ public class PublicationServiceImpl implements PublicationService {
         final int committedModelChanges = changedModelCount(headManifest.models(), candidateManifest.models());
         if (committedDiffRoots.isEmpty() && committedModelChanges == 0) {
             throw new ConflictException("The selected models or roots have no pending changes to commit.");
+        }
+        if (authorization.enabled()) {
+            for (final RootKey rootKey : committedDiffRoots) {
+                final var workingRoot = workingManifest.root(rootKey);
+                final var headRoot = headManifest.root(rootKey);
+                final String folder = workingRoot != null ? workingRoot.summary().folder() : headRoot.summary().folder();
+                authorization.requireRoot(key.repository(), rootKey.model(), folder, rootKey.node(), Permission.WRITE);
+            }
+            for (final String modelId : selectedModelIds) {
+                authorization.requireModel(key.repository(), modelId, Permission.WRITE);
+            }
         }
 
         final Set<RootKey> remainingDiffRoots = candidateManifest.changedRoots(workingManifest);
@@ -305,6 +341,7 @@ public class PublicationServiceImpl implements PublicationService {
     @Override
     public MergedDto merge(String repo, String branch, MergeRequestDto request) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.ADMIN);
         final var key = new BranchKey(repoId, branch);
         final String id = request.getRequestId() == null ? null : uuid(request.getRequestId(), "request ID");
         final String fingerprint = fingerprint(request);
@@ -402,6 +439,7 @@ public class PublicationServiceImpl implements PublicationService {
     @Override
     public UpgradePreviewDto previewUpgrade(String repo, String branch, UpgradeRequestDto request) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.ADMIN);
         final var key = new BranchKey(repoId, branch);
         final var draft = store.requireCheckout(key);
         expect(draft, request.getEpoch(), request.getRevision(), request.getHead());
@@ -413,6 +451,7 @@ public class PublicationServiceImpl implements PublicationService {
     @Override
     public UpgradeResultDto applyUpgrade(String repo, String branch, UpgradeRequestDto request) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.ADMIN);
         final var key = new BranchKey(repoId, branch);
         final String id = request.getRequestId() == null ? null : uuid(request.getRequestId(), "request ID");
         final String fingerprint = fingerprint(request);

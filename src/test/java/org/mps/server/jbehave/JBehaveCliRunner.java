@@ -22,6 +22,7 @@ import org.mps.server.jbehave.steps.BenchmarkSteps;
 import org.mps.server.jbehave.steps.HttpContractSteps;
 import org.mps.server.jbehave.steps.ModelAndEditSteps;
 import org.mps.server.jbehave.steps.PublicationAndMergeSteps;
+import org.mps.server.jbehave.steps.SecuritySteps;
 import org.mps.server.jbehave.steps.ServerAndBranchSteps;
 
 /**
@@ -172,14 +173,18 @@ public final class JBehaveCliRunner {
         try (final var harness = new DoltTestHarness(harnessOptions)) {
             harness.migrateAndProvision();
             harness.start();
-            runStories(harness.baseUrl(), harness.repoId(), harness.mainHead(), storiesRoot, storyPaths, config.reportDir());
+            runStories(harness.baseUrl(), harness.repoId(), harness.mainHead(), storiesRoot, storyPaths, config.reportDir(), harness.jwtIssuer());
         }
     }
 
     public static void runStories(String baseUrl, String repoId, String mainHead, Path storiesDir, List<String> storyPaths, Path reportDir) {
+        runStories(baseUrl, repoId, mainHead, storiesDir, storyPaths, reportDir, null);
+    }
+
+    public static void runStories(String baseUrl, String repoId, String mainHead, Path storiesDir, List<String> storyPaths, Path reportDir, TestJwtIssuer jwtIssuer) {
         final Path normalizedStoriesDir = storiesDir.toAbsolutePath().normalize();
         final Path normalizedReportDir = reportDir.toAbsolutePath().normalize();
-        final var context = new ScenarioContext(baseUrl, repoId, mainHead);
+        final var context = new ScenarioContext(baseUrl, repoId, mainHead, jwtIssuer);
         final StoryLoader loader = new StoryLoader() {
             @Override
             public String loadResourceAsText(String resourcePath) {
@@ -213,7 +218,8 @@ public final class JBehaveCliRunner {
                 new AssertionSteps(context),
                 new PublicationAndMergeSteps(context),
                 new HttpContractSteps(context),
-                new BenchmarkSteps(context));
+                new BenchmarkSteps(context),
+                new SecuritySteps(context));
 
         final Embedder embedder = new Embedder();
         embedder.useConfiguration(configuration);

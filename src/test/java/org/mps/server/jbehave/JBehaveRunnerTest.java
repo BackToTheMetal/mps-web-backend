@@ -9,6 +9,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
 /**
  * Unit tests for {@link JBehaveCliRunner} argument parsing and story discovery.
@@ -43,6 +44,17 @@ class JBehaveRunnerTest {
     void discoversAllBundledStories() throws IOException {
         final Path storiesDir = Path.of("src/test/resources/stories");
         final List<String> storyPaths = JBehaveCliRunner.discoverStoryPaths(storiesDir, null);
-        assertEquals(6, storyPaths.size());
+        assertEquals(7, storyPaths.size());
+    }
+
+    @Test
+    void testJwtIssuerProducesValidJwksAndSpringDecodableRs256Jwt() throws Exception {
+        try (final var issuer = new TestJwtIssuer()) {
+            final String token = issuer.mintToken("alice", List.of("mps-admins", "devs"));
+            final var decoder = NimbusJwtDecoder.withJwkSetUri(issuer.jwksUri()).build();
+            final var jwt = decoder.decode(token);
+            assertEquals("alice", jwt.getSubject());
+            assertEquals(List.of("mps-admins", "devs"), jwt.getClaimAsStringList("groups"));
+        }
     }
 }

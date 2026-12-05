@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
 
+import org.mps.server.model.AclEntry;
 import org.mps.server.model.Ancestry;
 import org.mps.server.model.AstRoot;
 import org.mps.server.model.BlockSnapshots;
@@ -115,4 +116,23 @@ public interface ModelStorageRepository {
             BiFunction<Manifest, Map<RootKey, Map<String, String>>, MergeCandidate> semanticValidator);
 
     void upgradeBranch(BranchCheckout expected, BranchCheckout next, CommitInfo upgradeCommit, BlockSnapshots.Encoded encoded, Receipt receipt);
+
+    default List<AclEntry> listRepositoryAcls(String repoId) {
+        return List.of();
+    }
+
+    default List<AclEntry> findPrincipalAcls(String repoId, String userId, Set<String> groups) {
+        return List.of();
+    }
+
+    default Set<String> listAccessibleRepositoryIds(String userId, Set<String> groups) {
+        return Set.of();
+    }
+
+    default void saveAcl(AclEntry entry) {
+    }
+
+    default boolean deleteAcl(String repoId, String aclId) {
+        return false;
+    }
 }

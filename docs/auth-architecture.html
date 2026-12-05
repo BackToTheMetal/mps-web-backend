@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MPS Web Backend — Authentication &amp; Authorization Architecture</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #273449;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+      --purple: #a78bfa;
+      --code-bg: #0b1120;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 2.5rem 1.5rem 2rem;
+    }
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 0 1.5rem;
+    }
+    h1 {
+      margin: 0 0 0.5rem;
+      font-size: 1.9rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      color: var(--muted);
+      margin: 0;
+      max-width: 760px;
+    }
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 1rem;
+    }
+    .badge {
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--accent);
+    }
+    main {
+      padding: 2rem 0 4rem;
+    }
+    section {
+      margin-bottom: 2.5rem;
+    }
+    h2 {
+      font-size: 1.3rem;
+      margin: 0 0 1rem;
+      padding-bottom: 0.45rem;
+      border-bottom: 1px solid var(--border);
+      color: #f8fafc;
+    }
+    h3 {
+      font-size: 1.02rem;
+      margin: 1rem 0 0.4rem;
+      color: var(--accent);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.15rem 1.25rem;
+    }
+    .card p:first-child, .card h3:first-child { margin-top: 0; }
+    .card p:last-child { margin-bottom: 0; }
+    .flow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem;
+    }
+    .flow-step {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.65rem 0.9rem;
+      min-width: 150px;
+      flex: 1 1 150px;
+    }
+    .flow-step .label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--accent);
+      font-weight: 700;
+    }
+    .flow-step .title {
+      font-weight: 600;
+      font-size: 0.92rem;
+      margin: 0.15rem 0;
+    }
+    .flow-step .desc {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .arrow {
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 1.1rem;
+    }
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 0.9rem;
+    }
+    button.filter-btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.4rem 0.8rem;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    button.filter-btn.active {
+      background: var(--accent);
+      color: #0f172a;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      font-size: 0.88rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.65rem 0.85rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface-2);
+      color: #f8fafc;
+      font-weight: 600;
+    }
+    tr:last-child td { border-bottom: none; }
+    .pill {
+      display: inline-block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 0.15rem 0.5rem;
+      border-radius: 4px;
+    }
+    .pill-public { background: rgba(148, 163, 184, 0.2); color: var(--muted); }
+    .pill-viewer { background: rgba(56, 189, 248, 0.18); color: var(--accent); }
+    .pill-editor { background: rgba(52, 211, 153, 0.18); color: var(--green); }
+    .pill-admin { background: rgba(251, 191, 36, 0.18); color: var(--amber); }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-size: 0.82rem;
+      line-height: 1.5;
+      color: #cbd5e1;
+      margin: 0.6rem 0 0;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.86em;
+      color: #7dd3fc;
+    }
+    pre code { color: inherit; font-size: inherit; }
+    ul { margin: 0.4rem 0 0; padding-left: 1.2rem; }
+    li { margin-bottom: 0.35rem; }
+    .note {
+      border-left: 3px solid var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+      padding: 0.75rem 1rem;
+      border-radius: 0 8px 8px 0;
+      font-size: 0.9rem;
+      margin-top: 1rem;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.82rem;
+      padding: 1.25rem 0 2rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <h1>MPS Web Backend — Authentication &amp; Authorization Design</h1>
+      <p class="subtitle">
+        Recommended Spring Security + Dolt-backed RBAC architecture for <code>mps-web-backend</code>,
+        respecting existing ArchUnit layer boundaries and supporting both browser editors and REST/JBehave clients.
+      </p>
+      <div class="badges">
+        <span class="badge">Spring Boot 3.5 / Java 21</span>
+        <span class="badge">OAuth2 / OIDC JWT (Stateless)</span>
+        <span class="badge">Hierarchical RBAC (Repo &rarr; Model &rarr; Folder &rarr; Root)</span>
+        <span class="badge">ArchUnit-Compliant</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section>
+      <h2>1. Request Pipeline</h2>
+      <div class="flow">
+        <div class="flow-step">
+          <div class="label">1. Client</div>
+          <div class="title">Browser / CLI / Test</div>
+          <div class="desc">Sends <code>Authorization: Bearer &lt;JWT&gt;</code></div>
+        </div>
+        <div class="arrow">&rarr;</div>
+        <div class="flow-step">
+          <div class="label">2. AuthN Filter</div>
+          <div class="title">SecurityFilterChain</div>
+          <div class="desc">Validates JWT signature, issuer, expiry &amp; populates <code>SecurityContext</code></div>
+        </div>
+        <div class="arrow">&rarr;</div>
+        <div class="flow-step">
+          <div class="label">3. Controller</div>
+          <div class="title">OpenAPI REST Layer</div>
+          <div class="desc">Delegates to service layer; <code>RequestTraceFilter</code> logs principal</div>
+        </div>
+        <div class="arrow">&rarr;</div>
+        <div class="flow-step">
+          <div class="label">4. AuthZ Check</div>
+          <div class="title">AuthorizationService</div>
+          <div class="desc">Verifies <code>VIEWER</code> / <code>EDITOR</code> / <code>MAINTAINER</code> for <code>repoId</code></div>
+        </div>
+        <div class="arrow">&rarr;</div>
+        <div class="flow-step">
+          <div class="label">5. Dolt + MPS</div>
+          <div class="title">Storage &amp; Audit</div>
+          <div class="desc">Persists changes &amp; tags commits with authenticated author</div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. Authentication (Who Is Calling?)</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>Recommended: Stateless OAuth2 / OIDC JWT</h3>
+          <p>Add <code>spring-boot-starter-oauth2-resource-server</code> so any IdP (Keycloak, Entra ID, Auth0, Google) issues signed JWTs.</p>
+          <ul>
+            <li>Works for both browser editors (<code>editorWebHome</code>) and automated clients / JBehave stories.</li>
+            <li>Zero server-side session state &mdash; scales horizontally across multiple instances.</li>
+            <li>Expose <code>GET /api/health</code> and static UI assets (<code>/index.html</code>, <code>/editor.*</code>) as <code>permitAll()</code>; require authentication for <code>/api/**</code>.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Spring Security Filter Sketch</h3>
+          <pre><code>@Bean
+SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    return http
+        .csrf(csrf -&gt; csrf.disable()) // stateless Bearer tokens
+        .sessionManagement(sm -&gt; sm.sessionCreationPolicy(STATELESS))
+        .authorizeHttpRequests(auth -&gt; auth
+            .requestMatchers("/api/health", "/", "/index.html",
+                "/editor.*", "/merge.*", "/common.js", "/base.css").permitAll()
+            .requestMatchers("/api/**").authenticated()
+            .anyRequest().denyAll())
+        .oauth2ResourceServer(oauth2 -&gt; oauth2.jwt(Customizer.withDefaults()))
+        .build();
+}</code></pre>
+        </div>
+      </div>
+      <div class="note">
+        <strong>ArchUnit fit:</strong> Place <code>SecurityConfiguration</code> in <code>org.mps.server.config</code>.
+        Your existing rules in <code>ArchitectureTest</code> keep <code>model</code>, <code>mps</code>, and <code>repository</code> completely isolated from Spring Security.
+      </div>
+    </section>
+
+    <section>
+      <h2>3. Hierarchical Authorization (Repository &rarr; Model &rarr; Folder &rarr; Root)</h2>
+      <p>
+        Permissions can be granted (or explicitly denied) to specific users or JWT groups at four levels,
+        with <strong>most-specific scope winning</strong>:
+      </p>
+      <div class="flow" style="margin-bottom: 1rem;">
+        <div class="flow-step">
+          <div class="label">Level 1 (Broadest)</div>
+          <div class="title">Repository</div>
+          <div class="desc"><code>repo_id</code> &mdash; default access for all models &amp; roots</div>
+        </div>
+        <div class="arrow">&rarr;</div>
+        <div class="flow-step">
+          <div class="label">Level 2</div>
+          <div class="title">Model</div>
+          <div class="desc"><code>(repo_id, model_id)</code> &mdash; e.g. lock a shared schema model</div>
+        </div>
+        <div class="arrow">&rarr;</div>
+        <div class="flow-step">
+          <div class="label">Level 3</div>
+          <div class="title">Folder Prefix</div>
+          <div class="desc"><code>(repo_id, model_id, folder_prefix)</code> &mdash; e.g. <code>Team/Alice/</code></div>
+        </div>
+        <div class="arrow">&rarr;</div>
+        <div class="flow-step">
+          <div class="label">Level 4 (Most Specific)</div>
+          <div class="title">Root Node</div>
+          <div class="desc"><code>(repo_id, model_id, root_id)</code> &mdash; overrides folder/model/repo</div>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <h3>Dolt ACL Schema (<code>changelog-dolt.xml</code>)</h3>
+          <pre><code>CREATE TABLE catalog_acl (
+  id            VARCHAR(64)  PRIMARY KEY,
+  repo_id       VARCHAR(64)  NOT NULL,
+  subject_type  VARCHAR(16)  NOT NULL, -- USER | GROUP
+  subject_id    VARCHAR(255) NOT NULL, -- JWT sub / group
+  scope_type    VARCHAR(16)  NOT NULL, -- REPOSITORY | MODEL | FOLDER | ROOT
+  model_id      VARCHAR(64)  NULL,
+  folder_prefix VARCHAR(512) NULL,     -- e.g. "Team/Alice"
+  root_id       VARCHAR(64)  NULL,
+  permission    VARCHAR(16)  NOT NULL  -- DENY | READ | WRITE | ADMIN
+);</code></pre>
+        </div>
+        <div class="card">
+          <h3>Read / Write Resolution &amp; Enforcement</h3>
+          <ul>
+            <li><strong>Permissions:</strong> <code>WRITE</code> implies <code>READ</code>; <code>ADMIN</code> implies <code>WRITE</code> + branch merge/delete/upgrade and ACL management; <code>DENY</code> blocks both <code>READ</code> and <code>WRITE</code>.</li>
+            <li><strong>Precedence:</strong> <code>ROOT</code> &gt; longest matching <code>FOLDER</code> prefix &gt; <code>MODEL</code> &gt; <code>REPOSITORY</code>. At equal specificity, <code>DENY</code> overrides grants; otherwise take the highest permission across user + groups.</li>
+            <li><strong><code>READ</code> enforcement (<code>ModelViewServiceImpl</code>):</strong> Filters <code>/repositories</code>, <code>/models</code>, <code>/roots</code>, snapshots, and <code>repository-changes</code>; checks containing root + folder on <code>/nodes/{id}</code>.</li>
+            <li><strong><code>WRITE</code> enforcement (<code>WorkingCopyServiceImpl</code> &amp; <code>PublicationServiceImpl</code>):</strong> Checks <code>WRITE</code> on every edit's containing root &amp; folder (both source &amp; destination on <code>move</code>/<code>folder</code>) and on every model/root in selective commits.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 style="margin-top: 1.5rem;">Read vs. Write Across Each Resource Scope</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Scope</th>
+            <th><code>READ</code> allows</th>
+            <th><code>WRITE</code> allows</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Repository</strong> (<code>repo_id</code>)</td>
+            <td>List repository, list branches, view commit history &amp; merge reports</td>
+            <td>Fork branches, create/import models (unless narrowed below)</td>
+          </tr>
+          <tr>
+            <td><strong>Model</strong> (<code>model_id</code>)</td>
+            <td>View model metadata &amp; list readable roots inside the model</td>
+            <td>Add new roots in the model, update model imports, commit model changes</td>
+          </tr>
+          <tr>
+            <td><strong>Folder</strong> (<code>folder_prefix</code>)</td>
+            <td>See &amp; inspect roots whose folder matches the prefix</td>
+            <td>Edit/delete/commit roots in that folder; move roots into/out of it (needs <code>WRITE</code> on both sides)</td>
+          </tr>
+          <tr>
+            <td><strong>Root Node</strong> (<code>root_id</code>)</td>
+            <td>Read root snapshot, node details, and target choices for that root</td>
+            <td>Edit properties/references/children, delete, or selectively commit that root</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>4. Endpoint Permission Matrix</h2>
+      <div class="filter-bar" role="group" aria-label="Filter endpoints by role">
+        <button class="filter-btn active" data-filter="all">All</button>
+        <button class="filter-btn" data-filter="public">Public</button>
+        <button class="filter-btn" data-filter="viewer">Viewer</button>
+        <button class="filter-btn" data-filter="editor">Editor</button>
+        <button class="filter-btn" data-filter="admin">Maintainer</button>
+      </div>
+      <table id="perm-table">
+        <thead>
+          <tr>
+            <th>Method &amp; Path</th>
+            <th>Required Role</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr data-role="public">
+            <td><code>GET /api/health</code></td>
+            <td><span class="pill pill-public">Public</span></td>
+            <td>Readiness probe for load balancers &amp; <code>DoltTestHarness</code></td>
+          </tr>
+          <tr data-role="viewer">
+            <td><code>GET /api/languages</code>, <code>GET /api/experiments</code></td>
+            <td><span class="pill pill-viewer">Authenticated</span></td>
+            <td>Global server metadata</td>
+          </tr>
+          <tr data-role="viewer">
+            <td><code>GET /api/repositories</code></td>
+            <td><span class="pill pill-viewer">Viewer+</span></td>
+            <td>Filtered to repositories where principal has a role</td>
+          </tr>
+          <tr data-role="viewer">
+            <td><code>GET /api/repositories/{repo}/branches/**</code> (reads, snapshots, <code>repository-changes</code>)</td>
+            <td><span class="pill pill-viewer">Viewer+</span></td>
+            <td>Read-only model inspection and polling</td>
+          </tr>
+          <tr data-role="editor">
+            <td><code>POST /api/repositories/{repo}/branches</code> (fork)</td>
+            <td><span class="pill pill-editor">Editor+</span></td>
+            <td>Create working branch</td>
+          </tr>
+          <tr data-role="editor">
+            <td><code>POST/PUT .../working-copy/**</code> (edits, models, imports, commit, discard)</td>
+            <td><span class="pill pill-editor">Editor+</span></td>
+            <td>Reject direct writes to protected branches if branch rules require PRs/merges</td>
+          </tr>
+          <tr data-role="admin">
+            <td><code>POST .../merge</code>, <code>POST .../upgrade</code>, <code>DELETE .../branches/{branch}</code></td>
+            <td><span class="pill pill-admin">Maintainer</span></td>
+            <td>Destructive or branch-advancing operations</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>5. OpenAPI, Config &amp; JBehave Test Wiring</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>1. OpenAPI (<code>openapi.yml</code>)</h3>
+          <p>Declare <code>securitySchemes.bearerAuth</code> (type <code>http</code>, scheme <code>bearer</code>, <code>bearerFormat: JWT</code>) and apply it globally with <code>security: []</code> override on <code>/api/health</code>.</p>
+        </div>
+        <div class="card">
+          <h3>2. Error Mapping</h3>
+          <p>Configure Spring Security <code>AuthenticationEntryPoint</code> (<code>401</code>) and <code>AccessDeniedHandler</code> (<code>403</code>) to return your standard JSON error envelope via <code>GlobalExceptionHandler</code>.</p>
+        </div>
+        <div class="card">
+          <h3>3. JBehave &amp; Local Dev</h3>
+          <p>Allow <code>mps.server.security.mode=oidc|dev-token|disabled</code> and pass a bearer token per <code>UserSession</code> in <code>ScenarioContext</code> (e.g., <code>#alice</code> &rarr; <code>editor</code> JWT, <code>#viewer</code> &rarr; <code>viewer</code> JWT) to test <code>401</code>/<code>403</code> in stories.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      Generated for <code>mps-web-backend</code> &mdash; open directly in any browser.
+    </div>
+  </footer>
+
+  <script>
+    const buttons = document.querySelectorAll(".filter-btn");
+    const rows = document.querySelectorAll("#perm-table tbody tr");
+    buttons.forEach(btn => {
+      btn.addEventListener("click", () => {
+        buttons.forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const filter = btn.dataset.filter;
+        rows.forEach(row => {
+          row.style.display = (filter === "all" || row.dataset.role === filter) ? "" : "none";
+        });
+      });
+    });
+  </script>
+</body>
+</html>

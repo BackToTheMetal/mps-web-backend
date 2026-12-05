@@ -57,6 +57,7 @@ public final class DoltTestHarness implements AutoCloseable {
     private final Path effectivePluginDir;
     private final Path detectedMindmapHome;
     private final String effectiveLanguageId;
+    private TestJwtIssuer jwtIssuer;
     private Process server;
     private String baseUrl;
     private String repoId;
@@ -107,12 +108,17 @@ public final class DoltTestHarness implements AutoCloseable {
         final var parsed = JsonCodec.MAPPER.readTree(lastLine);
         this.repoId = parsed.path("repository").asText();
         this.mainHead = parsed.path("branch").path("head").asText();
+        seedBootstrapAdminAcl();
     }
 
     public void start() throws Exception {
+        jwtIssuer = new TestJwtIssuer();
         final Path live = Files.createDirectories(options.workDirectory().resolve("live"));
         final Path log = live.resolve("server.log");
-        server = launch(live, List.of("--server.port=0"));
+        server = launch(live, List.of(
+                "--server.port=0",
+                "--mps.server.security.enabled=true",
+                "--spring.security.oauth2.resourceserver.jwt.jwk-set-uri=" + jwtIssuer.jwksUri()));
         final long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
         while (System.nanoTime() < deadline) {
             if (!server.isAlive()) {
@@ -146,6 +152,20 @@ public final class DoltTestHarness implements AutoCloseable {
 
     public String mainHead() {
         return mainHead;
+    }
+
+    public TestJwtIssuer jwtIssuer() {
+        return jwtIssuer;
+    }
+
+    private void seedBootstrapAdminAcl() throws SQLException {
+        try (final var connection = DriverManager.getConnection(databaseUrl(), options.doltUser(), options.doltPassword());
+             final var stmt = connection.prepareStatement(
+                     "REPLACE INTO catalog_acl (id, repo_id, subject_type, subject_id, scope_type, permission) VALUES (?, ?, 'GROUP', 'mps-admins', 'REPOSITORY', 'ADMIN')")) {
+            stmt.setString(1, UUID.randomUUID().toString());
+            stmt.setString(2, repoId);
+            stmt.executeUpdate();
+        }
     }
 
     private Process launch(Path run, List<String> appArgs) throws IOException {
@@ -302,6 +322,9 @@ public final class DoltTestHarness implements AutoCloseable {
             if (server != null && server.isAlive()) {
                 server.destroyForcibly();
                 server.waitFor(15, TimeUnit.SECONDS);
+            }
+            if (jwtIssuer != null) {
+                jwtIssuer.close();
             }
         } finally {
             executeAdmin("DROP DATABASE IF EXISTS " + database);

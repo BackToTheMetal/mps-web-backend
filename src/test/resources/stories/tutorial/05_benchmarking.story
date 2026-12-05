@@ -15,15 +15,15 @@ And user #bob switches to branch tutorial-benchmark
 When user #alice benchmarks 25 property edits on node thought setting name
 Then the last request succeeded
 And the benchmark completes with 25 successful operations
-And the benchmark average latency is under 250 ms
-And the benchmark p95 latency is under 500 ms
-And the benchmark throughput is at least 4 ops/s
+And the benchmark average latency is under 25 ms
+And the benchmark p95 latency is under 20 ms
+And the benchmark throughput is at least 25 ops/s
 
 When user #bob benchmarks 25 reads of node thought
 Then the benchmark completes with 25 successful operations
-And the benchmark average latency is under 100 ms
+And the benchmark average latency is under 25 ms
 
 When user #bob benchmarks 40 polls across 4 concurrent clients
 Then the benchmark completes with 40 successful operations
-And the benchmark average latency is under 200 ms
-And the benchmark throughput is at least 10 ops/s
+And the benchmark average latency is under 25 ms
+And the benchmark throughput is at least 25 ops/s

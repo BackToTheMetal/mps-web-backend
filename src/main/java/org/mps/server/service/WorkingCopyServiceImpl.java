@@ -24,6 +24,7 @@ import org.mps.server.model.InvalidInputException;
 import org.mps.server.model.Manifest;
 import org.mps.server.model.ModelEdit;
 import org.mps.server.model.ModelInfo;
+import org.mps.server.model.Permission;
 import org.mps.server.model.ProjectBatch;
 import org.mps.server.model.RootData;
 import org.mps.server.model.RootKey;
@@ -42,6 +43,7 @@ import org.mps.server.rest.dto.NewModelRequestDto;
 import org.mps.server.rest.dto.ProjectBatchDto;
 import org.mps.server.rest.dto.ProjectEditsRequestDto;
 import org.mps.server.rest.dto.StateDto;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -79,13 +81,21 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
     private final MpsRuntime runtime;
     private final NodeEditing editing;
     private final BlockSnapshots blocks;
+    private final AuthorizationService authorization;
     private final Slot[] cache = IntStream.range(0, CACHED_BRANCHES).mapToObj(i -> new Slot()).toArray(Slot[]::new);
 
     public WorkingCopyServiceImpl(ModelStorageRepository store, MpsRuntime runtime, NodeEditing editing, BlockSnapshots blocks) {
+        this(store, runtime, editing, blocks, AuthorizationService.disabled(store));
+    }
+
+    @Autowired
+    public WorkingCopyServiceImpl(ModelStorageRepository store, MpsRuntime runtime, NodeEditing editing, BlockSnapshots blocks,
+            AuthorizationService authorization) {
         this.store = store;
         this.runtime = runtime;
         this.editing = editing;
         this.blocks = blocks;
+        this.authorization = authorization;
     }
 
     @Override
@@ -164,6 +174,9 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
             });
         }
         try {
+            if (authorization.enabled()) {
+                authorizeEdits(key.repository(), cached.workingManifest(), cached.revision(), command);
+            }
             final var prepared = runtime.write(() -> apply(cached.workingManifest(), cached.revision(), command));
             final var priorPayloads = prepared.roots().isEmpty() ? Map.<RootKey, Map<String, String>>of() : store.readWorkingBlockPayloads(key, prepared.roots().keySet());
             final var encoded = blocks.update(cached.workingManifest(), cached.workingManifest().models(), prepared.roots(), priorPayloads);
@@ -181,6 +194,39 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
         return command.allowRebase() && !command.edits().isEmpty() && command.revision() >= draft.publishedAt() && command.revision() <= draft.state().revision()
                 && command.revision() >= draft.state().revision() - ModelStorageRepository.RETAINED_BATCHES
                 && command.edits().stream().allMatch(e -> "property".equals(e.edit().kind()) || "folder".equals(e.edit().kind()));
+    }
+
+    private void authorizeEdits(String repoId, Manifest manifest, RepositoryRevision view, EditRequest command) {
+        runtime.read(() -> {
+            for (final var requested : command.edits()) {
+                final ModelInfo info = manifest.requireModel(requested.model());
+                final EditCommand edit = requested.edit();
+                if ("add".equals(edit.kind()) && edit.parent() == null) {
+                    authorization.requireRoot(repoId, info.id(), edit.folder(), edit.node(), Permission.WRITE);
+                    continue;
+                }
+                if ("add".equals(edit.kind())) {
+                    final var parentRoot = ModelTree.require(view.model(info.id()), edit.parent()).getContainingRoot();
+                    authorization.requireRoot(repoId, info.id(), ModelTree.folder(parentRoot), id(parentRoot), Permission.WRITE);
+                    continue;
+                }
+                final var node = ModelTree.require(view.model(info.id()), edit.node());
+                final var sourceRoot = node.getContainingRoot();
+                final String sourceFolder = ModelTree.folder(sourceRoot);
+                authorization.requireRoot(repoId, info.id(), sourceFolder, id(sourceRoot), Permission.WRITE);
+                if ("folder".equals(edit.kind())) {
+                    authorization.requireRoot(repoId, info.id(), edit.folder(), id(sourceRoot), Permission.WRITE);
+                } else if ("move".equals(edit.kind())) {
+                    if (edit.parent() == null) {
+                        authorization.requireRoot(repoId, info.id(), edit.folder() == null ? sourceFolder : edit.folder(), id(sourceRoot), Permission.WRITE);
+                    } else {
+                        final var targetRoot = ModelTree.require(view.model(info.id()), edit.parent()).getContainingRoot();
+                        authorization.requireRoot(repoId, info.id(), ModelTree.folder(targetRoot), id(targetRoot), Permission.WRITE);
+                    }
+                }
+            }
+            return null;
+        });
     }
 
     private Prepared apply(Manifest manifest, RepositoryRevision view, EditRequest command) {
@@ -251,6 +297,7 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
     @Override
     public ProjectBatchDto createModel(String repo, String branch, NewModelRequestDto request) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.WRITE);
         final var key = new BranchKey(repoId, branch);
         final String id = uuid(request.getId(), "batch ID");
         final String fingerprint = fingerprint(request);
@@ -296,6 +343,7 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
             expect(draft, request.getEpoch(), request.getRevision(), request.getHead());
             final Manifest workingManifest = store.readWorkingManifest(key);
             final ModelInfo info = workingManifest.requireModel(model);
+            authorization.requireModel(repoId, info.id(), Permission.WRITE);
             final var references = new ArrayList<>(resolveImports(workingManifest, request.getImports()));
             references.addAll(runtime.defaultImports(info));
             final var updated = info.withImports(references);
@@ -338,6 +386,7 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
     @Override
     public StateDto discard(String repo, String branch, DiscardRequestDto request) {
         final String repoId = uuid(repo, "repository ID");
+        authorization.requireRepository(repoId, Permission.WRITE);
         final var key = new BranchKey(repoId, branch);
         final Slot slot = slot(key);
         slot.lock.lock();

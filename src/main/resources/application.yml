@@ -33,3 +33,7 @@ mps:
     editor-web-home: ""
     experiment-file: ""
     experiment-id: ""
+    security:
+      enabled: false
+      issuer-uri: ""
+      jwk-set-uri: ""

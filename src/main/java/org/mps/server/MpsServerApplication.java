@@ -2,8 +2,9 @@ package org.mps.server;
 
 import java.util.Arrays;
 
-import org.mps.server.model.JsonCodec;
+import org.mps.server.config.SecurityProperties;
 import org.mps.server.config.ServerProperties;
+import org.mps.server.model.JsonCodec;
 import org.mps.server.service.RepositoryService;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.SpringApplication;
@@ -14,7 +15,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
 
 @SpringBootApplication
-@EnableConfigurationProperties(ServerProperties.class)
+@EnableConfigurationProperties({ServerProperties.class, SecurityProperties.class})
 public class MpsServerApplication {
     public static void main(String[] args) {
         final var application = new SpringApplication(MpsServerApplication.class);

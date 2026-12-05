@@ -70,6 +70,8 @@ public final class ScenarioContext {
         private PublishedDto lastCommitResult;
         private ProjectFeedDto lastFeed;
         private UpgradePreviewDto lastUpgradePreview;
+        private String bearerToken;
+        private boolean anonymous;
 
         UserSession(String user) {
             this.user = user;
@@ -160,6 +162,22 @@ public final class ScenarioContext {
         public void setLastUpgradePreview(UpgradePreviewDto lastUpgradePreview) {
             this.lastUpgradePreview = lastUpgradePreview;
         }
+
+        public String bearerToken() {
+            return bearerToken;
+        }
+
+        public void setBearerToken(String bearerToken) {
+            this.bearerToken = bearerToken;
+        }
+
+        public boolean isAnonymous() {
+            return anonymous;
+        }
+
+        public void setAnonymous(boolean anonymous) {
+            this.anonymous = anonymous;
+        }
     }
 
     public record NodeRef(
@@ -181,11 +199,13 @@ public final class ScenarioContext {
     private final String baseUrl;
     private final String defaultRepoId;
     private final String mainHead;
+    private final TestJwtIssuer jwtIssuer;
 
     private String currentRepoId;
     private String currentBranch;
     private String defaultModelId;
     private String activeUser = "#system";
+    private String defaultAdminToken;
     private boolean autoSuffixBranches = true;
     private HttpOutcome lastOutcome;
     private BenchmarkResult lastBenchmark;
@@ -197,11 +217,17 @@ public final class ScenarioContext {
     private final Map<String, NodeRef> nodeAliases = new HashMap<>();
     private final Map<String, PublishedDto> commitAliases = new HashMap<>();
     private final Map<String, MergedDto> mergeAliases = new HashMap<>();
+    private final Map<String, String> aclAliases = new HashMap<>();
 
     public ScenarioContext(String baseUrl, String defaultRepoId, String mainHead) {
+        this(baseUrl, defaultRepoId, mainHead, null);
+    }
+
+    public ScenarioContext(String baseUrl, String defaultRepoId, String mainHead, TestJwtIssuer jwtIssuer) {
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.defaultRepoId = defaultRepoId;
         this.mainHead = mainHead;
+        this.jwtIssuer = jwtIssuer;
         resetScenario();
     }
 
@@ -211,6 +237,7 @@ public final class ScenarioContext {
         currentBranch = "main";
         defaultModelId = null;
         activeUser = "#system";
+        defaultAdminToken = jwtIssuer == null ? null : jwtIssuer.mintToken("system", List.of("mps-admins"));
         lastOutcome = null;
         lastBenchmark = null;
         cachedLanguages = null;
@@ -221,6 +248,7 @@ public final class ScenarioContext {
         nodeAliases.clear();
         commitAliases.clear();
         mergeAliases.clear();
+        aclAliases.clear();
     }
 
     public String baseUrl() {
@@ -288,7 +316,37 @@ public final class ScenarioContext {
         if (!"#system".equals(user)) {
             this.activeUser = user;
         }
-        return sessions.computeIfAbsent(user, UserSession::new);
+        return sessions.computeIfAbsent(user, key -> {
+            final var created = new UserSession(key);
+            created.setBearerToken(defaultAdminToken);
+            return created;
+        });
+    }
+
+    public void signIn(String user, List<String> groups) {
+        this.activeUser = user;
+        final UserSession session = sessions.computeIfAbsent(user, UserSession::new);
+        session.setAnonymous(false);
+        session.setBearerToken(jwtIssuer == null ? null : jwtIssuer.mintToken(principalName(user), groups));
+    }
+
+    public void setAnonymousClient() {
+        this.activeUser = "#anonymous";
+        final UserSession session = sessions.computeIfAbsent("#anonymous", UserSession::new);
+        session.setAnonymous(true);
+        session.setBearerToken(null);
+    }
+
+    public static String principalName(String userAlias) {
+        return userAlias != null && userAlias.startsWith("#") ? userAlias.substring(1) : userAlias;
+    }
+
+    public void registerAclAlias(String alias, String aclId) {
+        aclAliases.put(alias, aclId);
+    }
+
+    public String resolveAclId(String aliasOrId) {
+        return aclAliases.getOrDefault(aliasOrId, aliasOrId);
     }
 
     public UserSession requireSession(String user) {
@@ -302,8 +360,8 @@ public final class ScenarioContext {
 
     public UserSession refreshSession(String user, String branchAliasOrName) {
         final String branch = resolveBranch(branchAliasOrName);
-        final StateDto state = getJson(branchPath(branch, "/working-copy"), StateDto.class);
         final UserSession session = session(user);
+        final StateDto state = getJson(branchPath(branch, "/working-copy"), StateDto.class);
         session.updateState(branch, state);
         currentBranch = branch;
         return session;
@@ -514,6 +572,15 @@ public final class ScenarioContext {
     private HttpOutcome executeRequest(String method, String pathAndQuery, String contentType, String rawBody) {
         final String url = baseUrl + (pathAndQuery.startsWith("/") ? pathAndQuery : "/" + pathAndQuery);
         final var builder = HttpRequest.newBuilder(URI.create(url)).header("Accept", "application/json");
+        final UserSession activeSession = sessions.get(activeUser);
+        if (activeSession == null || !activeSession.isAnonymous()) {
+            final String token = activeSession != null && activeSession.bearerToken() != null
+                    ? activeSession.bearerToken()
+                    : defaultAdminToken;
+            if (token != null && !token.isBlank()) {
+                builder.header("Authorization", "Bearer " + token);
+            }
+        }
         if (contentType != null && !contentType.isBlank()) {
             builder.header("Content-Type", contentType);
         }

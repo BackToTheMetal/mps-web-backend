@@ -7,6 +7,7 @@ import jakarta.validation.ConstraintViolationException;
 import java.util.List;
 import java.util.Objects;
 
+import org.mps.server.model.AccessDeniedException;
 import org.mps.server.model.ConflictException;
 import org.mps.server.model.Diagnostic;
 import org.mps.server.model.InvalidInputException;
@@ -48,6 +49,11 @@ public class GlobalExceptionHandler {
             MergeReportDto report,
             List<DiagnosticDto> diagnostics,
             String requestId) {
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorEnvelope> forbidden(AccessDeniedException failure) {
+        return error(403, failure.getMessage());
     }
 
     @ExceptionHandler(NotFoundException.class)
