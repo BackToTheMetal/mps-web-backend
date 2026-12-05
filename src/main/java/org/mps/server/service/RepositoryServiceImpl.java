@@ -193,6 +193,7 @@ public class RepositoryServiceImpl implements RepositoryService {
         } catch (ConflictException conflict) {
             return findProvisioned(name).orElseThrow(() -> conflict);
         }
+        authorization.seedBootstrapAdmin(repoId);
         return new Provisioned(repoId, DtoConverter.toDto(mainBranch.branchInfo()));
     }
 

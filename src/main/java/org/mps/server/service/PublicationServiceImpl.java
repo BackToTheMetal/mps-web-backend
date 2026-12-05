@@ -147,19 +147,20 @@ public class PublicationServiceImpl implements PublicationService {
     private CommitPlan prepareFullCommit(BranchKey key, BranchCheckout copy) {
         final Manifest workingManifest = store.readWorkingManifest(key);
         if (authorization.enabled()) {
+            final var acl = authorization.forRepository(key.repository());
             final Manifest headManifest = store.requireRevision(key.repository(), copy.state().head()).manifest();
             for (final RootKey rootKey : headManifest.changedRoots(workingManifest)) {
                 final var workingRoot = workingManifest.root(rootKey);
                 final var headRoot = headManifest.root(rootKey);
                 final String folder = workingRoot != null ? workingRoot.summary().folder() : headRoot.summary().folder();
-                authorization.requireRoot(key.repository(), rootKey.model(), folder, rootKey.node(), Permission.WRITE);
+                acl.requireRoot(rootKey.model(), folder, rootKey.node(), Permission.WRITE);
             }
             for (final String modelId : workingManifest.models().keySet()) {
                 if (!Objects.equals(workingManifest.models().get(modelId), headManifest.models().get(modelId))) {
-                    authorization.requireModel(key.repository(), modelId, Permission.WRITE);
+                    acl.requireModel(modelId, Permission.WRITE);
                 }
             }
-            authorization.requireRepository(key.repository(), Permission.WRITE);
+            acl.requireRepository(Permission.WRITE);
         }
         final Map<RootKey, AstRoot> roots = store.readAllWorkingRoots(key);
         validateCandidate(workingManifest.models(), roots);
@@ -199,14 +200,15 @@ public class PublicationServiceImpl implements PublicationService {
             throw new ConflictException("The selected models or roots have no pending changes to commit.");
         }
         if (authorization.enabled()) {
+            final var acl = authorization.forRepository(key.repository());
             for (final RootKey rootKey : committedDiffRoots) {
                 final var workingRoot = workingManifest.root(rootKey);
                 final var headRoot = headManifest.root(rootKey);
                 final String folder = workingRoot != null ? workingRoot.summary().folder() : headRoot.summary().folder();
-                authorization.requireRoot(key.repository(), rootKey.model(), folder, rootKey.node(), Permission.WRITE);
+                acl.requireRoot(rootKey.model(), folder, rootKey.node(), Permission.WRITE);
             }
             for (final String modelId : selectedModelIds) {
-                authorization.requireModel(key.repository(), modelId, Permission.WRITE);
+                acl.requireModel(modelId, Permission.WRITE);
             }
         }
 

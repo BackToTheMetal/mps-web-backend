@@ -63,6 +63,44 @@ class AuthorizationServiceTest {
         assertEquals(3, adminAuthz.listPermissions(REPO).size());
     }
 
+    @Test
+    void upsertReplacesExistingPermissionAndRespectsRepositoryDenyInAccessibleList() {
+        final var store = new InMemoryAclRepo();
+        store.saveAcl(new AclEntry("admin", REPO, AclSubjectType.USER, "admin", AclScope.REPOSITORY, null, null, null, Permission.ADMIN));
+        final var adminAuthz = new AuthorizationService(store, fixedPrincipal("admin", Set.of()));
+
+        final var writeReq = new org.mps.server.rest.dto.AclGrantRequestDto(
+                org.mps.server.rest.dto.AclSubjectTypeDto.USER,
+                "alice",
+                org.mps.server.rest.dto.AclScopeTypeDto.FOLDER,
+                org.mps.server.rest.dto.PermissionLevelDto.WRITE)
+                .modelId(MODEL)
+                .folderPrefix("Team/Alice");
+        final var first = adminAuthz.upsertPermission(REPO, writeReq);
+        final var second = adminAuthz.upsertPermission(REPO, writeReq.permission(org.mps.server.rest.dto.PermissionLevelDto.READ));
+        assertEquals(first.getId(), second.getId());
+        assertEquals(2, adminAuthz.listPermissions(REPO).size());
+
+        final var aliceAuthz = new AuthorizationService(store, fixedPrincipal("alice", Set.of("devs")));
+        final var acl = aliceAuthz.forRepository(REPO);
+        assertTrue(acl.canRead(MODEL, "Team/Alice", "r1"));
+        assertThrows(AccessDeniedException.class, () -> acl.requireRoot(MODEL, "Team/Alice", "r1", Permission.WRITE));
+
+        adminAuthz.upsertPermission(REPO, new org.mps.server.rest.dto.AclGrantRequestDto(
+                org.mps.server.rest.dto.AclSubjectTypeDto.GROUP, "devs",
+                org.mps.server.rest.dto.AclScopeTypeDto.REPOSITORY,
+                org.mps.server.rest.dto.PermissionLevelDto.READ));
+        final var bobAuthz = new AuthorizationService(store, fixedPrincipal("bob", Set.of("devs")));
+        assertTrue(bobAuthz.accessibleRepositories().contains(REPO));
+
+        adminAuthz.upsertPermission(REPO, new org.mps.server.rest.dto.AclGrantRequestDto(
+                org.mps.server.rest.dto.AclSubjectTypeDto.USER, "bob",
+                org.mps.server.rest.dto.AclScopeTypeDto.REPOSITORY,
+                org.mps.server.rest.dto.PermissionLevelDto.DENY));
+        assertFalse(bobAuthz.accessibleRepositories().contains(REPO));
+        assertTrue(aliceAuthz.accessibleRepositories().contains(REPO));
+    }
+
     private static PrincipalProvider fixedPrincipal(String id, Set<String> groups) {
         return new PrincipalProvider() {
             @Override
@@ -96,7 +134,18 @@ class AuthorizationServiceTest {
 
         @Override
         public void saveAcl(AclEntry entry) {
+            acls.removeIf(existing -> existing.id().equals(entry.id()));
             acls.add(entry);
+        }
+
+        @Override
+        public Set<String> listAccessibleRepositoryIds(String userId, Set<String> groups) {
+            return acls.stream()
+                    .filter(a -> a.permission() != Permission.DENY)
+                    .filter(a -> (a.subjectType() == AclSubjectType.USER && a.subjectId().equals(userId))
+                            || (a.subjectType() == AclSubjectType.GROUP && groups.contains(a.subjectId())))
+                    .map(AclEntry::repoId)
+                    .collect(java.util.stream.Collectors.toSet());
         }
 
         @Override public List<org.mps.server.model.RepositoryInfo> listRepositories() { throw new UnsupportedOperationException(); }

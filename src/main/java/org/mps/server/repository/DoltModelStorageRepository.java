@@ -260,7 +260,12 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
             requireRepository(connection, entry.repoId());
             transaction(connection, tx -> {
                 update(tx,
-                        "REPLACE INTO catalog_acl (id, repo_id, subject_type, subject_id, scope_type, model_id, folder_prefix, root_id, permission) "
+                        "DELETE FROM catalog_acl WHERE repo_id = ? AND subject_type = ? AND subject_id = ? "
+                                + "AND scope_type = ? AND model_id <=> ? AND folder_prefix <=> ? AND root_id <=> ?",
+                        entry.repoId(), entry.subjectType().name(), entry.subjectId(), entry.scopeType().name(),
+                        entry.modelId(), entry.folderPrefix(), entry.rootId());
+                update(tx,
+                        "INSERT INTO catalog_acl (id, repo_id, subject_type, subject_id, scope_type, model_id, folder_prefix, root_id, permission) "
                                 + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         entry.id(), entry.repoId(), entry.subjectType().name(), entry.subjectId(), entry.scopeType().name(),
                         entry.modelId(), entry.folderPrefix(), entry.rootId(), entry.permission().name());

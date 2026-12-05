@@ -16,6 +16,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -73,12 +74,12 @@ public class SecurityConfiguration {
                     return AccessPrincipal.SYSTEM;
                 }
                 final Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-                if (auth == null || !auth.isAuthenticated()) {
-                    return AccessPrincipal.SYSTEM;
+                if (auth == null || !auth.isAuthenticated() || auth instanceof AnonymousAuthenticationToken) {
+                    return AccessPrincipal.ANONYMOUS;
                 }
                 final var groups = new LinkedHashSet<String>();
                 if (auth.getPrincipal() instanceof Jwt jwt) {
-                    final List<String> claimGroups = jwt.getClaimAsStringList("groups");
+                    final List<String> claimGroups = jwt.getClaimAsStringList(security.groupsClaim());
                     if (claimGroups != null) {
                         groups.addAll(claimGroups);
                     }
@@ -87,6 +88,11 @@ public class SecurityConfiguration {
                 }
                 auth.getAuthorities().forEach(granted -> groups.add(granted.getAuthority()));
                 return new AccessPrincipal(auth.getName(), groups);
+            }
+
+            @Override
+            public String adminGroup() {
+                return security.adminGroup();
             }
         };
     }

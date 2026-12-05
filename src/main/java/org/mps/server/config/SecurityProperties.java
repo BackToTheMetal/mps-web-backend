@@ -9,5 +9,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record SecurityProperties(
         boolean enabled,
         String issuerUri,
-        String jwkSetUri) {
+        String jwkSetUri,
+        String groupsClaim,
+        String adminGroup) {
+    public SecurityProperties {
+        groupsClaim = groupsClaim == null || groupsClaim.isBlank() ? "groups" : groupsClaim.strip();
+        adminGroup = adminGroup == null || adminGroup.isBlank() ? "mps-admins" : adminGroup.strip();
+    }
 }

@@ -7,4 +7,8 @@ public interface PrincipalProvider {
     boolean enabled();
 
     AccessPrincipal currentPrincipal();
+
+    default String adminGroup() {
+        return "mps-admins";
+    }
 }

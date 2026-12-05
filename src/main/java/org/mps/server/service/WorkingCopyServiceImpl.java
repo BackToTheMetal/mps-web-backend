@@ -197,31 +197,32 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
     }
 
     private void authorizeEdits(String repoId, Manifest manifest, RepositoryRevision view, EditRequest command) {
+        final var acl = authorization.forRepository(repoId);
         runtime.read(() -> {
             for (final var requested : command.edits()) {
                 final ModelInfo info = manifest.requireModel(requested.model());
                 final EditCommand edit = requested.edit();
                 if ("add".equals(edit.kind()) && edit.parent() == null) {
-                    authorization.requireRoot(repoId, info.id(), edit.folder(), edit.node(), Permission.WRITE);
+                    acl.requireRoot(info.id(), edit.folder(), edit.node(), Permission.WRITE);
                     continue;
                 }
                 if ("add".equals(edit.kind())) {
                     final var parentRoot = ModelTree.require(view.model(info.id()), edit.parent()).getContainingRoot();
-                    authorization.requireRoot(repoId, info.id(), ModelTree.folder(parentRoot), id(parentRoot), Permission.WRITE);
+                    acl.requireRoot(info.id(), ModelTree.folder(parentRoot), id(parentRoot), Permission.WRITE);
                     continue;
                 }
                 final var node = ModelTree.require(view.model(info.id()), edit.node());
                 final var sourceRoot = node.getContainingRoot();
                 final String sourceFolder = ModelTree.folder(sourceRoot);
-                authorization.requireRoot(repoId, info.id(), sourceFolder, id(sourceRoot), Permission.WRITE);
+                acl.requireRoot(info.id(), sourceFolder, id(sourceRoot), Permission.WRITE);
                 if ("folder".equals(edit.kind())) {
-                    authorization.requireRoot(repoId, info.id(), edit.folder(), id(sourceRoot), Permission.WRITE);
+                    acl.requireRoot(info.id(), edit.folder(), id(sourceRoot), Permission.WRITE);
                 } else if ("move".equals(edit.kind())) {
                     if (edit.parent() == null) {
-                        authorization.requireRoot(repoId, info.id(), edit.folder() == null ? sourceFolder : edit.folder(), id(sourceRoot), Permission.WRITE);
+                        acl.requireRoot(info.id(), edit.folder() == null ? sourceFolder : edit.folder(), id(sourceRoot), Permission.WRITE);
                     } else {
                         final var targetRoot = ModelTree.require(view.model(info.id()), edit.parent()).getContainingRoot();
-                        authorization.requireRoot(repoId, info.id(), ModelTree.folder(targetRoot), id(targetRoot), Permission.WRITE);
+                        acl.requireRoot(info.id(), ModelTree.folder(targetRoot), id(targetRoot), Permission.WRITE);
                     }
                 }
             }

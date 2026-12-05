@@ -65,7 +65,41 @@ public class AuthorizationService {
             return Set.of();
         }
         final AccessPrincipal principal = currentPrincipal();
-        return store.listAccessibleRepositoryIds(principal.id(), principal.groups());
+        final Set<String> candidates = store.listAccessibleRepositoryIds(principal.id(), principal.groups());
+        final var allowed = new java.util.LinkedHashSet<String>(candidates.size());
+        for (final String repoId : candidates) {
+            final List<AclEntry> entries = store.findPrincipalAcls(repoId, principal.id(), principal.groups());
+            if (resolvePermission(entries, null, null, null).allows(Permission.READ)
+                    || entries.stream().anyMatch(e -> e.scopeType() != AclScope.REPOSITORY && e.permission().allows(Permission.READ))) {
+                allowed.add(repoId);
+            }
+        }
+        return Set.copyOf(allowed);
+    }
+
+    /**
+     * Seeds an initial repository-level {@code ADMIN} ACL entry for the configured admin group
+     * when provisioning a repository that does not yet have any ACL rules.
+     */
+    public void seedBootstrapAdmin(String repoId) {
+        final String adminGroup = principals.adminGroup();
+        if (adminGroup == null || adminGroup.isBlank()) {
+            return;
+        }
+        if (store.listRepositoryAcls(repoId).isEmpty()) {
+            final String id = deterministicAclId(repoId, org.mps.server.model.AclSubjectType.GROUP.name(), adminGroup,
+                    AclScope.REPOSITORY.name(), null, null, null);
+            store.saveAcl(new AclEntry(
+                    id,
+                    repoId,
+                    org.mps.server.model.AclSubjectType.GROUP,
+                    adminGroup,
+                    AclScope.REPOSITORY,
+                    null,
+                    null,
+                    null,
+                    Permission.ADMIN));
+        }
     }
 
     public boolean canRead(String repoId, String modelId, String folder, String rootId) {
@@ -97,12 +131,61 @@ public class AuthorizationService {
     }
 
     public Permission effectivePermission(String repoId, String modelId, String folder, String rootId) {
+        return forRepository(repoId).effectivePermission(modelId, folder, rootId);
+    }
+
+    /**
+     * Loads the current principal's ACL rows for {@code repoId} once so callers can evaluate multiple
+     * models, folders, and roots in a request without repeated database queries.
+     */
+    public RepositoryAcl forRepository(String repoId) {
         if (!enabled()) {
-            return Permission.ADMIN;
+            return RepositoryAcl.ALLOW_ALL;
         }
         final AccessPrincipal principal = currentPrincipal();
-        final List<AclEntry> entries = store.findPrincipalAcls(repoId, principal.id(), principal.groups());
-        return resolvePermission(entries, modelId, folder, rootId);
+        return new RepositoryAcl(repoId, store.findPrincipalAcls(repoId, principal.id(), principal.groups()));
+    }
+
+    public static final class RepositoryAcl {
+        private static final RepositoryAcl ALLOW_ALL = new RepositoryAcl(null, null);
+
+        private final String repoId;
+        private final List<AclEntry> entries;
+
+        private RepositoryAcl(String repoId, List<AclEntry> entries) {
+            this.repoId = repoId;
+            this.entries = entries;
+        }
+
+        public boolean canRead(String modelId, String folder, String rootId) {
+            return entries == null || effectivePermission(modelId, folder, rootId).allows(Permission.READ);
+        }
+
+        public void requireRepository(Permission required) {
+            requireEffective(null, null, null, required, "repository " + repoId);
+        }
+
+        public void requireModel(String modelId, Permission required) {
+            requireEffective(modelId, null, null, required, "model " + modelId);
+        }
+
+        public void requireRoot(String modelId, String folder, String rootId, Permission required) {
+            requireEffective(modelId, folder, rootId, required, "root " + rootId);
+        }
+
+        public Permission effectivePermission(String modelId, String folder, String rootId) {
+            return entries == null ? Permission.ADMIN : resolvePermission(entries, modelId, folder, rootId);
+        }
+
+        private void requireEffective(String modelId, String folder, String rootId, Permission required, String targetLabel) {
+            if (entries == null) {
+                return;
+            }
+            final Permission actual = effectivePermission(modelId, folder, rootId);
+            if (!actual.allows(required)) {
+                throw new AccessDeniedException(required + " permission is required for " + targetLabel + ".");
+            }
+        }
     }
 
     public static Permission resolvePermission(List<AclEntry> entries, String modelId, String folder, String rootId) {
@@ -241,16 +324,31 @@ public class AuthorizationService {
                 }
             }
         }
+        final var subjectType = org.mps.server.model.AclSubjectType.valueOf(request.getSubjectType().name());
+        final String id = deterministicAclId(repoId, subjectType.name(), subjectId, scope.name(), modelId, folderPrefix, rootId);
         return new AclEntry(
-                UUID.randomUUID().toString(),
+                id,
                 repoId,
-                org.mps.server.model.AclSubjectType.valueOf(request.getSubjectType().name()),
+                subjectType,
                 subjectId,
                 scope,
                 modelId,
                 folderPrefix,
                 rootId,
                 Permission.valueOf(request.getPermission().name()));
+    }
+
+    private static String deterministicAclId(String repoId, String subjectType, String subjectId,
+            String scopeType, String modelId, String folderPrefix, String rootId) {
+        final String key = String.join("\0",
+                repoId,
+                subjectType,
+                subjectId,
+                scopeType,
+                modelId == null ? "" : modelId,
+                folderPrefix == null ? "" : folderPrefix,
+                rootId == null ? "" : rootId);
+        return UUID.nameUUIDFromBytes(key.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
     }
 
     private static AclEntryDto toDto(AclEntry entry) {

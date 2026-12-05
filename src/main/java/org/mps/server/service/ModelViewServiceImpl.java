@@ -110,10 +110,11 @@ public class ModelViewServiceImpl implements ModelViewService {
     @Override
     public List<ModelInfoDto> commitModels(String repo, String commit) {
         final String repoId = uuid(repo, "repository ID");
-        authorization.requireRepository(repoId, Permission.READ);
+        final var acl = authorization.forRepository(repoId);
+        acl.requireRepository(Permission.READ);
         final String commitId = uuid(commit, "commit ID");
         return store.requireRevision(repoId, commitId).manifest().models().values().stream()
-                .filter(m -> authorization.canRead(repoId, m.id(), null, null))
+                .filter(m -> acl.canRead(m.id(), null, null))
                 .map(DtoConverter::toDto)
                 .toList();
     }
@@ -124,10 +125,11 @@ public class ModelViewServiceImpl implements ModelViewService {
         final String commitId = uuid(commit, "commit ID");
         final Manifest manifest = store.requireRevision(repoId, commitId).manifest();
         final ModelInfo info = resolveModel(repoId, manifest, model);
-        authorization.requireModel(repoId, info.id(), Permission.READ);
+        final var acl = authorization.forRepository(repoId);
+        acl.requireModel(info.id(), Permission.READ);
         final Map<RootKey, AstRoot> roots = store.readRevisionModelRoots(repoId, commitId, info.id());
         final var visibleRoots = roots.entrySet().stream()
-                .filter(e -> authorization.canRead(repoId, info.id(), e.getValue().folder(), e.getKey().node()))
+                .filter(e -> acl.canRead(info.id(), e.getValue().folder(), e.getKey().node()))
                 .map(e -> DtoConverter.toDto(e.getValue()))
                 .toList();
         return new ModelSnapshotDto(DtoConverter.toDto(info), visibleRoots);
@@ -139,9 +141,10 @@ public class ModelViewServiceImpl implements ModelViewService {
         final String commitId = uuid(commit, "commit ID");
         final Manifest manifest = store.requireRevision(repoId, commitId).manifest();
         final ModelInfo info = resolveModel(repoId, manifest, model);
-        authorization.requireModel(repoId, info.id(), Permission.READ);
+        final var acl = authorization.forRepository(repoId);
+        acl.requireModel(info.id(), Permission.READ);
         final var visible = manifest.summaries(info.id()).stream()
-                .filter(s -> authorization.canRead(repoId, info.id(), s.folder(), s.id()))
+                .filter(s -> acl.canRead(info.id(), s.folder(), s.id()))
                 .toList();
         return DtoConverter.toRootPageDto(PageResult.slice(visible, offset, limit));
     }
@@ -186,10 +189,11 @@ public class ModelViewServiceImpl implements ModelViewService {
         final var checkout = store.requireCheckout(key);
         final Manifest manifest = store.readWorkingManifest(key);
         final ModelInfo info = resolveModel(repoId, manifest, null);
-        authorization.requireModel(repoId, info.id(), Permission.READ);
+        final var acl = authorization.forRepository(repoId);
+        acl.requireModel(info.id(), Permission.READ);
         final Map<RootKey, AstRoot> roots = store.readWorkingModelRoots(key, info.id());
         final var visibleRoots = roots.entrySet().stream()
-                .filter(e -> authorization.canRead(repoId, info.id(), e.getValue().folder(), e.getKey().node()))
+                .filter(e -> acl.canRead(info.id(), e.getValue().folder(), e.getKey().node()))
                 .map(e -> DtoConverter.toDto(e.getValue()))
                 .toList();
         return new SnapshotDto(info.reference(), DtoConverter.toDto(checkout.state()), visibleRoots);
@@ -198,18 +202,19 @@ public class ModelViewServiceImpl implements ModelViewService {
     @Override
     public ProjectSnapshotDto workingCopyProjectSnapshot(String repo, String branch) {
         final String repoId = uuid(repo, "repository ID");
-        authorization.requireRepository(repoId, Permission.READ);
+        final var acl = authorization.forRepository(repoId);
+        acl.requireRepository(Permission.READ);
         final var key = new BranchKey(repoId, branch);
         final var checkout = store.requireCheckout(key);
         final Manifest manifest = store.readWorkingManifest(key);
         final Map<RootKey, AstRoot> allRoots = store.readAllWorkingRoots(key);
         final var snapshots = manifest.models().values().stream()
-                .filter(info -> authorization.canRead(repoId, info.id(), null, null))
+                .filter(info -> acl.canRead(info.id(), null, null))
                 .map(info -> {
                     runtime.requireCompatible(info);
                     final var modelRoots = allRoots.entrySet().stream()
                             .filter(e -> e.getKey().model().equals(info.id()))
-                            .filter(e -> authorization.canRead(repoId, info.id(), e.getValue().folder(), e.getKey().node()))
+                            .filter(e -> acl.canRead(info.id(), e.getValue().folder(), e.getKey().node()))
                             .map(e -> DtoConverter.toDto(e.getValue()))
                             .toList();
                     return new ModelSnapshotDto(DtoConverter.toDto(info), modelRoots);
@@ -238,11 +243,12 @@ public class ModelViewServiceImpl implements ModelViewService {
     @Override
     public List<ModelInfoDto> workingCopyModels(String repo, String branch) {
         final String repoId = uuid(repo, "repository ID");
-        authorization.requireRepository(repoId, Permission.READ);
+        final var acl = authorization.forRepository(repoId);
+        acl.requireRepository(Permission.READ);
         final var key = new BranchKey(repoId, branch);
         store.requireCheckout(key);
         return store.readWorkingManifest(key).models().values().stream()
-                .filter(m -> authorization.canRead(repoId, m.id(), null, null))
+                .filter(m -> acl.canRead(m.id(), null, null))
                 .map(DtoConverter::toDto)
                 .toList();
     }
@@ -254,10 +260,11 @@ public class ModelViewServiceImpl implements ModelViewService {
         store.requireCheckout(key);
         final Manifest manifest = store.readWorkingManifest(key);
         final ModelInfo info = resolveModel(repoId, manifest, model);
-        authorization.requireModel(repoId, info.id(), Permission.READ);
+        final var acl = authorization.forRepository(repoId);
+        acl.requireModel(info.id(), Permission.READ);
         final Map<RootKey, AstRoot> roots = store.readWorkingModelRoots(key, info.id());
         final var visibleRoots = roots.entrySet().stream()
-                .filter(e -> authorization.canRead(repoId, info.id(), e.getValue().folder(), e.getKey().node()))
+                .filter(e -> acl.canRead(info.id(), e.getValue().folder(), e.getKey().node()))
                 .map(e -> DtoConverter.toDto(e.getValue()))
                 .toList();
         return new ModelSnapshotDto(DtoConverter.toDto(info), visibleRoots);
@@ -270,9 +277,10 @@ public class ModelViewServiceImpl implements ModelViewService {
         store.requireCheckout(key);
         final Manifest manifest = store.readWorkingManifest(key);
         final ModelInfo info = resolveModel(repoId, manifest, model);
-        authorization.requireModel(repoId, info.id(), Permission.READ);
+        final var acl = authorization.forRepository(repoId);
+        acl.requireModel(info.id(), Permission.READ);
         final var visible = manifest.summaries(info.id()).stream()
-                .filter(s -> authorization.canRead(repoId, info.id(), s.folder(), s.id()))
+                .filter(s -> acl.canRead(info.id(), s.folder(), s.id()))
                 .toList();
         return DtoConverter.toRootPageDto(PageResult.slice(visible, offset, limit));
     }
