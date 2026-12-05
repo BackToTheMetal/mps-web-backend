@@ -1,5 +1,6 @@
 package org.mps.server.config;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
@@ -23,6 +24,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.firewall.HttpFirewall;
+import org.springframework.security.web.firewall.StrictHttpFirewall;
 
 @Configuration
 public class SecurityConfiguration {
@@ -36,7 +39,8 @@ public class SecurityConfiguration {
             return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll()).build();
         }
         return http.authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/health", "/", "/index.html", "/editor.*", "/merge.*", "/common.js", "/base.css").permitAll()
+                        .dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.ASYNC).permitAll()
+                        .requestMatchers("/error", "/api/health", "/", "/index.html", "/editor.*", "/merge.*", "/common.js", "/base.css").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))
@@ -44,6 +48,14 @@ public class SecurityConfiguration {
                         .authenticationEntryPoint((req, res, authEx) -> writeError(res, HttpServletResponse.SC_UNAUTHORIZED, "Authentication is required."))
                         .accessDeniedHandler((req, res, accessEx) -> writeError(res, HttpServletResponse.SC_FORBIDDEN, "Access denied.")))
                 .build();
+    }
+
+    @Bean
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+    public HttpFirewall httpFirewall() {
+        final var firewall = new StrictHttpFirewall();
+        firewall.setAllowUrlEncodedSlash(true);
+        return firewall;
     }
 
     @Bean
