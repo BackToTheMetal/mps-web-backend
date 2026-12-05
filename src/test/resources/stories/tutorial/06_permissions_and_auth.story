@@ -36,5 +36,5 @@ Then the last request succeeded
 When user #alice sets property name on node bobRoot to "Alice Forbidden"
 Then the last request failed with status 403
 
-When user #alice sets property name on node lockedRoot to "Locked Forbidden"
+When user #alice lists properties of node lockedRoot
 Then the last request failed with status 403
