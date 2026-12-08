@@ -13,14 +13,13 @@ import java.util.Objects;
 import jetbrains.mps.core.aspects.constraints.rules.kinds.CanBeAncestorContext;
 import jetbrains.mps.core.aspects.constraints.rules.kinds.CanBeRootContext;
 import jetbrains.mps.core.aspects.constraints.rules.kinds.ContainmentContext;
-import jetbrains.mps.scope.Scope;
 import jetbrains.mps.smodel.constraints.ConstraintsCanBeFacade;
-import jetbrains.mps.smodel.constraints.ModelConstraints;
 import jetbrains.mps.smodel.language.ConceptRegistry;
 import org.jetbrains.mps.openapi.language.SConcept;
 import org.jetbrains.mps.openapi.language.SContainmentLink;
 import org.jetbrains.mps.openapi.language.SProperty;
 import org.jetbrains.mps.openapi.language.SReferenceLink;
+import org.jetbrains.mps.openapi.language.SScope;
 import org.jetbrains.mps.openapi.language.SType;
 import org.jetbrains.mps.openapi.model.SNode;
 import org.mps.server.model.AstNode;
@@ -241,8 +240,8 @@ public class NodeEditing {
         return result.stream().distinct().sorted(Comparator.comparing(TargetChoiceDto::getLabel).thenComparing(t -> t.getTarget().getNode())).limit(250).toList();
     }
 
-    static Scope scope(SNode node, SReferenceLink link) {
-        return ModelConstraints.getReferenceDescriptor(node, link).getScope();
+    static SScope scope(SNode node, SReferenceLink link) {
+        return link.getScope(node);
     }
 
     static boolean validChild(SNode parent, SNode child, SContainmentLink role, SConcept concept) {

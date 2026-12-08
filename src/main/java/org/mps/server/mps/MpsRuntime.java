@@ -33,6 +33,7 @@ import jetbrains.mps.tool.environment.EnvironmentConfig;
 import jetbrains.mps.tool.environment.MpsEnvironment;
 import org.jetbrains.mps.openapi.language.SConcept;
 import org.jetbrains.mps.openapi.model.SModel;
+import org.jetbrains.mps.openapi.module.SRepository;
 import org.mps.server.config.ServerProperties;
 import org.mps.server.model.AstRoot;
 import org.mps.server.model.ConflictException;
@@ -73,7 +74,7 @@ public class MpsRuntime implements AutoCloseable {
     }
 
     private final MpsEnvironment environment;
-    private final MPSModuleRepository libraries;
+    private final SRepository libraries;
     private final LanguageRegistry registry;
     private final URLClassLoader pluginLoader;
     private final List<Project> projects = new ArrayList<>();
@@ -157,12 +158,10 @@ public class MpsRuntime implements AutoCloseable {
         defaults.put("mps.sdk", BUILD);
         for (final var language : languages) {
             defaults.put(language.getNamespace(), Integer.toString(language.getVersion()));
-            for (final var module : libraries.getModules()) {
-                if (module instanceof AbstractModule nativeModule && module.getModuleName().equals(language.getNamespace())) {
-                    final var descriptor = nativeModule.getModuleDescriptor();
-                    descriptor.getLanguageVersions().forEach((used, version) -> defaults.putIfAbsent(used.getQualifiedName(), version.toString()));
-                    descriptor.getDependencyVersions().forEach((used, version) -> defaults.putIfAbsent(used.getModuleName() + ":module", version.toString()));
-                }
+            if (language.getIdentity().getSourceModule() instanceof AbstractModule nativeModule) {
+                final var descriptor = nativeModule.getModuleDescriptor();
+                descriptor.getLanguageVersions().forEach((used, version) -> defaults.putIfAbsent(used.getQualifiedName(), version.toString()));
+                descriptor.getDependencyVersions().forEach((used, version) -> defaults.putIfAbsent(used.getModuleName() + ":module", version.toString()));
             }
         }
         final var releases = new TreeMap<Integer, LanguageVersion>();
