@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.jbehave.core.annotations.AfterScenario;
 import org.jbehave.core.annotations.BeforeScenario;
 import org.mps.server.model.JsonCodec;
 import org.mps.server.rest.dto.BatchRequestDto;
@@ -70,6 +71,7 @@ public final class ScenarioContext {
         private PublishedDto lastCommitResult;
         private ProjectFeedDto lastFeed;
         private UpgradePreviewDto lastUpgradePreview;
+        private UpgradeResultDto lastUpgradeResult;
         private String bearerToken;
         private boolean anonymous;
 
@@ -163,6 +165,14 @@ public final class ScenarioContext {
             this.lastUpgradePreview = lastUpgradePreview;
         }
 
+        public UpgradeResultDto lastUpgradeResult() {
+            return lastUpgradeResult;
+        }
+
+        public void setLastUpgradeResult(UpgradeResultDto lastUpgradeResult) {
+            this.lastUpgradeResult = lastUpgradeResult;
+        }
+
         public String bearerToken() {
             return bearerToken;
         }
@@ -185,6 +195,22 @@ public final class ScenarioContext {
             String nodeId) {
     }
 
+    public record ProvisionedRepository(
+            String repoId,
+            String mainHead) {
+    }
+
+    public interface BackendControl {
+        ProvisionedRepository provisionRepository(String repositoryName, String modelName, String languageProvider, boolean samples, String pluginVersion)
+                throws Exception;
+
+        String restartWithPluginVersion(String pluginVersion) throws Exception;
+
+        String defaultPluginVersion();
+
+        String activePluginVersion();
+    }
+
     public record BenchmarkResult(
             String label,
             int successCount,
@@ -196,12 +222,14 @@ public final class ScenarioContext {
     }
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
-    private final String baseUrl;
     private final String defaultRepoId;
     private final String mainHead;
     private final TestJwtIssuer jwtIssuer;
+    private final BackendControl backend;
 
+    private String baseUrl;
     private String currentRepoId;
+    private String activeMainHead;
     private String currentBranch;
     private String defaultModelId;
     private String activeUser = "#system";
@@ -220,20 +248,26 @@ public final class ScenarioContext {
     private final Map<String, String> aclAliases = new HashMap<>();
 
     public ScenarioContext(String baseUrl, String defaultRepoId, String mainHead) {
-        this(baseUrl, defaultRepoId, mainHead, null);
+        this(baseUrl, defaultRepoId, mainHead, null, null);
     }
 
     public ScenarioContext(String baseUrl, String defaultRepoId, String mainHead, TestJwtIssuer jwtIssuer) {
+        this(baseUrl, defaultRepoId, mainHead, jwtIssuer, null);
+    }
+
+    public ScenarioContext(String baseUrl, String defaultRepoId, String mainHead, TestJwtIssuer jwtIssuer, BackendControl backend) {
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.defaultRepoId = defaultRepoId;
         this.mainHead = mainHead;
         this.jwtIssuer = jwtIssuer;
+        this.backend = backend;
         resetScenario();
     }
 
     @BeforeScenario
     public void resetScenario() {
         currentRepoId = defaultRepoId;
+        activeMainHead = mainHead;
         currentBranch = "main";
         defaultModelId = null;
         activeUser = "#system";
@@ -251,6 +285,45 @@ public final class ScenarioContext {
         aclAliases.clear();
     }
 
+    @AfterScenario
+    public void restoreDefaultBackendPlugin() throws Exception {
+        if (backend != null && backend.defaultPluginVersion() != null
+                && !backend.defaultPluginVersion().equals(backend.activePluginVersion())) {
+            restartBackendWithPluginVersion(backend.defaultPluginVersion());
+        }
+    }
+
+    public ProvisionedRepository provisionRepository(String repositoryName, String modelName, String languageProvider, boolean samples, String pluginVersion)
+            throws Exception {
+        if (backend == null) {
+            throw new IllegalStateException("Repository provisioning during a story requires a managed DoltTestHarness backend.");
+        }
+        return backend.provisionRepository(repositoryName, modelName, languageProvider, samples, pluginVersion);
+    }
+
+    public void selectProvisionedRepository(ProvisionedRepository repo) {
+        this.currentRepoId = repo.repoId();
+        this.activeMainHead = repo.mainHead();
+        this.currentBranch = "main";
+        this.defaultModelId = null;
+        this.modelAliases.clear();
+        this.nodeAliases.clear();
+        this.commitAliases.clear();
+        this.mergeAliases.clear();
+        this.branchAliases.clear();
+        this.branchAliases.put("main", "main");
+        this.sessions.clear();
+    }
+
+    public void restartBackendWithPluginVersion(String pluginVersion) throws Exception {
+        if (backend == null) {
+            throw new IllegalStateException("Restarting the backend with a different plugin version requires a managed DoltTestHarness backend.");
+        }
+        final String updatedUrl = backend.restartWithPluginVersion(pluginVersion);
+        this.baseUrl = updatedUrl.endsWith("/") ? updatedUrl.substring(0, updatedUrl.length() - 1) : updatedUrl;
+        this.cachedLanguages = null;
+    }
+
     public String baseUrl() {
         return baseUrl;
     }
@@ -260,7 +333,7 @@ public final class ScenarioContext {
     }
 
     public String mainHead() {
-        return mainHead;
+        return activeMainHead;
     }
 
     public String currentRepoId() {

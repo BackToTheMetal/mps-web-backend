@@ -44,7 +44,25 @@ class JBehaveRunnerTest {
     void discoversAllBundledStories() throws IOException {
         final Path storiesDir = Path.of("src/test/resources/stories");
         final List<String> storyPaths = JBehaveCliRunner.discoverStoryPaths(storiesDir, null);
-        assertEquals(7, storyPaths.size());
+        assertEquals(8, storyPaths.size());
+        assertTrue(storyPaths.contains("tutorial/07_language_upgrade_and_migration.story"));
+    }
+
+    @Test
+    void resolvesVersionedMindmapPluginsForV1AndV2(@TempDir Path temp) throws IOException {
+        final Path mindmapRoot = Path.of("src/test/resources/plugin/mindmap");
+        final var v1 = DoltTestHarness.resolvePluginBundle(mindmapRoot, "v1", temp.resolve("v1"));
+        assertEquals("v1", v1.version());
+        assertTrue(Files.isRegularFile(v1.mindmapHome().resolve(".mps/modules.xml")));
+        assertTrue(v1.mindmapHome().toString().replace('\\', '/').contains("/v1/"));
+
+        final var v2 = DoltTestHarness.resolvePluginBundle(mindmapRoot, "v2", temp.resolve("v2"));
+        assertEquals("v2", v2.version());
+        assertTrue(Files.isRegularFile(v2.mindmapHome().resolve(".mps/modules.xml")));
+        assertTrue(v2.mindmapHome().toString().replace('\\', '/').contains("/v2/"));
+
+        final var defaultBundle = DoltTestHarness.resolvePluginBundle(Path.of("src/test/resources/plugin"), null, temp.resolve("default"));
+        assertEquals("v2", defaultBundle.version());
     }
 
     @Test

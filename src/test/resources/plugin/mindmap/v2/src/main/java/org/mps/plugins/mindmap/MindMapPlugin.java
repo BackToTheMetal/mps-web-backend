@@ -51,6 +51,13 @@ public class MindMapPlugin implements LanguageProvider {
     }
 
     @Override
+    public Map<Integer, Map<String, String>> releases() {
+        return Map.of(
+                0, Map.of(LANGUAGE, "0"),
+                1, Map.of(LANGUAGE, "1"));
+    }
+
+    @Override
     public Path project() {
         return project;
     }
@@ -118,14 +125,14 @@ public class MindMapPlugin implements LanguageProvider {
             }
         } catch (URISyntaxException ignored) {
         }
-        candidates.add(Path.of("src/test/resources/plugin/mindmap/target/mps"));
-        candidates.add(Path.of("src/test/resources/plugin/mindmap/mps"));
+        candidates.add(Path.of("src/test/resources/plugin/mindmap/v2/target/mps"));
+        candidates.add(Path.of("src/test/resources/plugin/mindmap/v2/mps"));
         for (final Path candidate : candidates) {
             if (Files.isRegularFile(candidate.resolve(".mps/modules.xml"))) {
                 return candidate.toAbsolutePath().normalize();
             }
         }
-        return Path.of("src/test/resources/plugin/mindmap/target/mps").toAbsolutePath().normalize();
+        return Path.of("src/test/resources/plugin/mindmap/v2/target/mps").toAbsolutePath().normalize();
     }
 
     private static void issueIds(MemoryModel model, AstNode source, Map<String, String> ids) {

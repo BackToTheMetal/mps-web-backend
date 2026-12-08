@@ -17,7 +17,7 @@ class MpsJBehaveIT {
         assumeTrue(!doltUrl.isBlank(), "Set MPS_TEST_DOLT_URL to run JBehave integration tests against Dolt.");
 
         final Path pluginDir = Path.of(System.getenv().getOrDefault("MPS_TEST_PLUGIN_DIRECTORY",
-                System.getProperty("mps.test.plugin.dir", "src/test/resources/plugin/mindmap/target")));
+                System.getProperty("mps.test.plugin.dir", "src/test/resources/plugin/mindmap")));
         final Path storiesDir = Path.of(System.getenv().getOrDefault("MPS_TEST_STORIES_DIRECTORY",
                 System.getProperty("mps.test.stories.dir", "src/test/resources/stories")));
 

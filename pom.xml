@@ -203,6 +203,13 @@
         <artifactId>maven-dependency-plugin</artifactId>
         <executions>
           <execution>
+            <id>dependency-properties</id>
+            <phase>initialize</phase>
+            <goals>
+              <goal>properties</goal>
+            </goals>
+          </execution>
+          <execution>
             <id>runtime-libraries</id>
             <phase>package</phase>
             <goals>
@@ -255,6 +262,14 @@
 
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <argLine>@{argLine} "-javaagent:${net.bytebuddy:byte-buddy-agent:jar}"</argLine>
+        </configuration>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-failsafe-plugin</artifactId>
         <executions>
           <execution>
@@ -265,11 +280,12 @@
           </execution>
         </executions>
         <configuration>
+          <argLine>@{argLine} --enable-native-access=ALL-UNNAMED "-javaagent:${net.bytebuddy:byte-buddy-agent:jar}"</argLine>
           <systemPropertyVariables>
             <mps.test.home>${mps.home}</mps.test.home>
             <mps.test.jar>${project.build.directory}/${project.build.finalName}.jar</mps.test.jar>
             <mps.test.database.dir>${project.basedir}/database</mps.test.database.dir>
-            <mps.test.plugin.dir>${project.basedir}/src/test/resources/plugin/mindmap/target</mps.test.plugin.dir>
+            <mps.test.plugin.dir>${project.basedir}/src/test/resources/plugin/mindmap</mps.test.plugin.dir>
             <mps.test.stories.dir>${project.basedir}/src/test/resources/stories</mps.test.stories.dir>
           </systemPropertyVariables>
         </configuration>

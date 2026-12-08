@@ -13,7 +13,8 @@ jobs:
     env:
       MPS_VERSION: "2026.1.2"
       MPS_BUILD: "261.27258.1085"
-      MINDMAP_STAGE_DIR: "${{ github.workspace }}/src/test/resources/plugin/mindmap/target/mps"
+      MINDMAP_V1_STAGE_DIR: "${{ github.workspace }}/src/test/resources/plugin/mindmap/v1/target/mps"
+      MINDMAP_V2_STAGE_DIR: "${{ github.workspace }}/src/test/resources/plugin/mindmap/v2/target/mps"
 
     steps:
       - name: Checkout repository
@@ -72,29 +73,38 @@ jobs:
       - name: Build and install server artifact for plugins
         run: mvn -B install -DskipTests
 
-      - name: Cache compiled MindMap MPS language
+      - name: Cache compiled MindMap MPS languages (v1 and v2)
         id: mindmap-cache
         uses: actions/cache@v4
         with:
-          path: ${{ env.MINDMAP_STAGE_DIR }}
-          key: mindmap-mps-${{ env.MPS_VERSION }}-${{ env.MPS_BUILD }}-${{ hashFiles('src/test/resources/plugin/mindmap/mps/**', 'src/test/resources/plugin/mindmap/scripts/mindmap.xml') }}
+          path: |
+            ${{ env.MINDMAP_V1_STAGE_DIR }}
+            ${{ env.MINDMAP_V2_STAGE_DIR }}
+          key: mindmap-mps-${{ env.MPS_VERSION }}-${{ env.MPS_BUILD }}-${{ hashFiles('src/test/resources/plugin/mindmap/*/mps/**', 'src/test/resources/plugin/mindmap/*/scripts/mindmap.xml') }}
 
-      - name: Compile MindMap MPS language
+      - name: Compile MindMap MPS languages (v1 and v2)
         if: steps.mindmap-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          rm -rf "$MINDMAP_STAGE_DIR"
-          mkdir -p "$MINDMAP_STAGE_DIR" "${{ github.workspace }}/src/test/resources/plugin/mindmap/target/make-log"
-          cp -a "${{ github.workspace }}/src/test/resources/plugin/mindmap/mps/." "$MINDMAP_STAGE_DIR/"
           ANT_CP="$MPS_HOME/lib/ant/lib/*:$MPS_HOME/lib/*:$MPS_HOME/lib/mpsant/*"
-          "$MPS_HOME/jbr/bin/java" -cp "$ANT_CP" org.apache.tools.ant.Main \
-            -f "${{ github.workspace }}/src/test/resources/plugin/mindmap/scripts/mindmap.xml" \
-            "-Dmps.home=$MPS_HOME" \
-            "-Dmindmap.project=$MINDMAP_STAGE_DIR" \
-            "-Dmake.log=${{ github.workspace }}/src/test/resources/plugin/mindmap/target/make-log"
+          for ver in v1 v2; do
+            BASE="${{ github.workspace }}/src/test/resources/plugin/mindmap/$ver"
+            STAGE="$BASE/target/mps"
+            LOG="$BASE/target/make-log"
+            rm -rf "$STAGE"
+            mkdir -p "$STAGE" "$LOG"
+            cp -a "$BASE/mps/." "$STAGE/"
+            "$MPS_HOME/jbr/bin/java" -cp "$ANT_CP" org.apache.tools.ant.Main \
+              -f "$BASE/scripts/mindmap.xml" \
+              "-Dmps.home=$MPS_HOME" \
+              "-Dmindmap.project=$STAGE" \
+              "-Dmake.log=$LOG"
+          done
 
-      - name: Build MindMap test plugin JAR
-        run: mvn -B -f src/test/resources/plugin/mindmap/pom.xml package -DskipTests
+      - name: Build MindMap test plugin JARs (v1 and v2)
+        run: |
+          mvn -B -f src/test/resources/plugin/mindmap/v1/pom.xml package -DskipTests
+          mvn -B -f src/test/resources/plugin/mindmap/v2/pom.xml package -DskipTests
 
       - name: Install Dolt and start SQL server
         run: |
@@ -120,9 +130,8 @@ jobs:
           MPS_TEST_DOLT_URL: jdbc:mysql://127.0.0.1:3307/
           MPS_TEST_DOLT_USER: root
           MPS_TEST_DOLT_PASSWORD: ""
-          MPS_TEST_PLUGIN_DIRECTORY: "${{ github.workspace }}/src/test/resources/plugin/mindmap/target"
+          MPS_TEST_PLUGIN_DIRECTORY: "${{ github.workspace }}/src/test/resources/plugin/mindmap"
           MPS_TEST_STORIES_DIRECTORY: "${{ github.workspace }}/src/test/resources/stories"
-          MPS_TEST_MINDMAP_HOME: "${{ env.MINDMAP_STAGE_DIR }}"
         run: mvn -B verify
 
       - name: Stop Dolt SQL server

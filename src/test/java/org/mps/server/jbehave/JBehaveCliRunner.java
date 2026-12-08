@@ -173,18 +173,42 @@ public final class JBehaveCliRunner {
         try (final var harness = new DoltTestHarness(harnessOptions)) {
             harness.migrateAndProvision();
             harness.start();
-            runStories(harness.baseUrl(), harness.repoId(), harness.mainHead(), storiesRoot, storyPaths, config.reportDir(), harness.jwtIssuer());
+            final ScenarioContext.BackendControl control = new ScenarioContext.BackendControl() {
+                @Override
+                public ScenarioContext.ProvisionedRepository provisionRepository(String repositoryName, String modelName, String languageProvider,
+                        boolean samples, String pluginVersion) throws Exception {
+                    final var repo = harness.provisionRepository(repositoryName, modelName, languageProvider, samples, pluginVersion);
+                    return new ScenarioContext.ProvisionedRepository(repo.repoId(), repo.mainHead());
+                }
+
+                @Override
+                public String restartWithPluginVersion(String pluginVersion) throws Exception {
+                    return harness.restartWithPluginVersion(pluginVersion);
+                }
+
+                @Override
+                public String defaultPluginVersion() {
+                    return harness.defaultPluginVersion();
+                }
+
+                @Override
+                public String activePluginVersion() {
+                    return harness.activePluginVersion();
+                }
+            };
+            runStories(harness.baseUrl(), harness.repoId(), harness.mainHead(), storiesRoot, storyPaths, config.reportDir(), harness.jwtIssuer(), control);
         }
     }
 
     public static void runStories(String baseUrl, String repoId, String mainHead, Path storiesDir, List<String> storyPaths, Path reportDir) {
-        runStories(baseUrl, repoId, mainHead, storiesDir, storyPaths, reportDir, null);
+        runStories(baseUrl, repoId, mainHead, storiesDir, storyPaths, reportDir, null, null);
     }
 
-    public static void runStories(String baseUrl, String repoId, String mainHead, Path storiesDir, List<String> storyPaths, Path reportDir, TestJwtIssuer jwtIssuer) {
+    public static void runStories(String baseUrl, String repoId, String mainHead, Path storiesDir, List<String> storyPaths, Path reportDir,
+            TestJwtIssuer jwtIssuer, ScenarioContext.BackendControl control) {
         final Path normalizedStoriesDir = storiesDir.toAbsolutePath().normalize();
         final Path normalizedReportDir = reportDir.toAbsolutePath().normalize();
-        final var context = new ScenarioContext(baseUrl, repoId, mainHead, jwtIssuer);
+        final var context = new ScenarioContext(baseUrl, repoId, mainHead, jwtIssuer, control);
         final StoryLoader loader = new StoryLoader() {
             @Override
             public String loadResourceAsText(String resourcePath) {

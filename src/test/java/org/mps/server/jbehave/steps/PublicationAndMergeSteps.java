@@ -32,6 +32,7 @@ import org.mps.server.rest.dto.StateDto;
 import org.mps.server.rest.dto.UpgradePreviewDto;
 import org.mps.server.rest.dto.UpgradeRequestDto;
 import org.mps.server.rest.dto.UpgradeResultDto;
+import org.mps.server.rest.dto.UpgradeStepDto;
 
 /**
  * JBehave steps for full and selective commits, discard, change feeds, merging, and language upgrades.
@@ -347,7 +348,7 @@ public final class PublicationAndMergeSteps {
     public void previewUpgrade(String user, String provider, int version) {
         final UserSession session = context.requireSession(user);
         final var request = new UpgradeRequestDto(session.epoch(), session.revision(), session.head(), provider, version);
-        final HttpOutcome outcome = context.postJson(context.branchPath(session.branch(), "/upgrade/preview"), request);
+        final HttpOutcome outcome = context.postJson(context.branchPath(session.branch(), "/language-upgrades/preview"), request);
         if (outcome.status() == 200) {
             session.setLastUpgradePreview(ScenarioContext.readJson(outcome.body(), UpgradePreviewDto.class));
         }
@@ -359,12 +360,80 @@ public final class PublicationAndMergeSteps {
         final var request = new UpgradeRequestDto(session.epoch(), session.revision(), session.head(), provider, version)
                 .message(message)
                 .requestId(UUID.randomUUID().toString());
-        final HttpOutcome outcome = context.postJson(context.branchPath(session.branch(), "/upgrade"), request);
+        final HttpOutcome outcome = context.postJson(context.branchPath(session.branch(), "/language-upgrades/apply"), request);
         if (outcome.status() == 200) {
             final UpgradeResultDto result = ScenarioContext.readJson(outcome.body(), UpgradeResultDto.class);
             context.registerCommitAlias(commitAlias, new PublishedDto(result.getCommit(), result.getState()));
+            session.setLastUpgradeResult(result);
             session.updateState(session.branch(), result.getState());
         }
+    }
+
+    @Then("upgrade preview for $user includes model $modelRef and step $provider $from -> $to with changedRoots $changedRoots")
+    public void assertUpgradePreviewIncludes(String user, String modelRef, String provider, int from, int to, int changedRoots) {
+        final UpgradePreviewDto preview = context.requireSession(user).lastUpgradePreview();
+        assertNotNull(preview, "No upgrade preview recorded for user " + user);
+        final String modelId = context.resolveModelId(modelRef);
+        assertTrue(preview.getModels().contains(modelId),
+                "Expected preview models " + preview.getModels() + " to include " + modelRef + " (" + modelId + ")");
+        assertTrue(preview.getSteps().contains(new UpgradeStepDto(provider, from, to)),
+                "Expected step " + provider + " " + from + " -> " + to + " in " + preview.getSteps());
+        assertEquals(changedRoots, preview.getChangedRoots(), "Upgrade preview changedRoots mismatch");
+    }
+
+    @Then("upgrade preview for $user excludes model $modelRef")
+    public void assertUpgradePreviewExcludes(String user, String modelRef) {
+        final UpgradePreviewDto preview = context.requireSession(user).lastUpgradePreview();
+        assertNotNull(preview, "No upgrade preview recorded for user " + user);
+        final String modelId = context.resolveModelId(modelRef);
+        assertFalse(preview.getModels().contains(modelId),
+                "Expected preview models " + preview.getModels() + " to exclude " + modelRef + " (" + modelId + ")");
+    }
+
+    @Then("upgrade result for $user includes model $modelRef and step $provider $from -> $to")
+    public void assertUpgradeResultIncludes(String user, String modelRef, String provider, int from, int to) {
+        final UpgradeResultDto result = context.requireSession(user).lastUpgradeResult();
+        assertNotNull(result, "No upgrade result recorded for user " + user);
+        final String modelId = context.resolveModelId(modelRef);
+        assertTrue(result.getModels().contains(modelId),
+                "Expected upgrade models " + result.getModels() + " to include " + modelRef + " (" + modelId + ")");
+        assertTrue(result.getSteps().contains(new UpgradeStepDto(provider, from, to)),
+                "Expected step " + provider + " " + from + " -> " + to + " in " + result.getSteps());
+    }
+
+    @Then("upgrade result for $user excludes model $modelRef")
+    public void assertUpgradeResultExcludes(String user, String modelRef) {
+        final UpgradeResultDto result = context.requireSession(user).lastUpgradeResult();
+        assertNotNull(result, "No upgrade result recorded for user " + user);
+        final String modelId = context.resolveModelId(modelRef);
+        assertFalse(result.getModels().contains(modelId),
+                "Expected upgrade models " + result.getModels() + " to exclude " + modelRef + " (" + modelId + ")");
+    }
+
+    @Then("model $modelRef has language $provider at version $version")
+    public void assertWorkingModelLanguageVersion(String modelRef, String provider, int version) {
+        final String modelId = context.resolveModelId(modelRef);
+        final List<ModelInfoDto> models = context.getList(context.branchPath(context.currentBranch(), "/working-copy/models"),
+                new TypeReference<>() {});
+        final ModelInfoDto model = models.stream().filter(m -> modelId.equals(m.getId())).findFirst()
+                .orElseThrow(() -> new AssertionError("Model not found in working copy: " + modelRef));
+        final var lang = model.getLanguages().get(provider);
+        assertNotNull(lang, "Language provider '" + provider + "' missing on model " + modelRef);
+        assertEquals(version, lang.getVersion(), "Language version mismatch on model " + modelRef);
+    }
+
+    @Then(value = "model $modelRef in commit $commitAlias has language $provider at version $version", priority = 10)
+    public void assertCommitModelLanguageVersion(String modelRef, String commitAlias, String provider, int version) {
+        final String modelId = context.resolveModelId(modelRef);
+        final String commitId = context.resolveCommitId(commitAlias);
+        final List<ModelInfoDto> models = context.getList(
+                "/api/repositories/" + ScenarioContext.enc(context.currentRepoId()) + "/commits/" + ScenarioContext.enc(commitId) + "/models",
+                new TypeReference<>() {});
+        final ModelInfoDto model = models.stream().filter(m -> modelId.equals(m.getId())).findFirst()
+                .orElseThrow(() -> new AssertionError("Model not found in commit " + commitAlias + ": " + modelRef));
+        final var lang = model.getLanguages().get(provider);
+        assertNotNull(lang, "Language provider '" + provider + "' missing on model " + modelRef + " in commit " + commitAlias);
+        assertEquals(version, lang.getVersion(), "Language version mismatch on model " + modelRef + " in commit " + commitAlias);
     }
 
     private void executeCommit(String user, String message, String commitAlias, List<String> models, List<RootKeyDto> roots) {

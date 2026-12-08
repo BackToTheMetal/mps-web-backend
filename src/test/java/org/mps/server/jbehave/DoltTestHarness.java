@@ -38,7 +38,7 @@ import org.mps.server.mps.LanguageProvider;
  */
 public final class DoltTestHarness implements AutoCloseable {
     private static final Pattern SERVER_PORT = Pattern.compile("Tomcat started on port (\\d+)");
-    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    private HttpClient http;
 
     public record Options(
             Path workDirectory,
@@ -52,16 +52,30 @@ public final class DoltTestHarness implements AutoCloseable {
             String languageId) {
     }
 
+    public record ProvisionedRepo(
+            String repoId,
+            String mainHead) {
+    }
+
+    record PluginBundle(
+            Path effectivePluginDir,
+            Path mindmapHome,
+            String version) {
+    }
+
     private final Options options;
     private final String database = "mps_web_backend_jb_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-    private final Path effectivePluginDir;
-    private final Path detectedMindmapHome;
+    private final String defaultPluginVersion;
+    private Path effectivePluginDir;
+    private Path detectedMindmapHome;
+    private String activePluginVersion;
     private final String effectiveLanguageId;
     private TestJwtIssuer jwtIssuer;
     private Process server;
     private String baseUrl;
     private String repoId;
     private String mainHead;
+    private int startCount;
 
     public DoltTestHarness(Options options) throws Exception {
         this.options = Objects.requireNonNull(options, "options");
@@ -69,8 +83,11 @@ public final class DoltTestHarness implements AutoCloseable {
             throw new IllegalStateException("Set MPS_TEST_DOLT_URL or pass --dolt-url to run integration stories against Dolt.");
         }
         Files.createDirectories(options.workDirectory());
-        this.effectivePluginDir = resolvePluginDirectory(options.pluginDirectory(), options.workDirectory().resolve("plugins-staged"));
-        this.detectedMindmapHome = resolveMindmapHome(options.pluginDirectory(), this.effectivePluginDir);
+        final PluginBundle bundle = resolvePluginBundle(options.pluginDirectory(), null, options.workDirectory().resolve("plugins-staged-default"));
+        this.defaultPluginVersion = bundle.version();
+        this.activePluginVersion = bundle.version();
+        this.effectivePluginDir = bundle.effectivePluginDir();
+        this.detectedMindmapHome = bundle.mindmapHome();
         this.effectiveLanguageId = resolveLanguageId(options.languageId(), this.effectivePluginDir, this.detectedMindmapHome);
         executeAdmin("CREATE DATABASE " + database);
     }
@@ -89,13 +106,28 @@ public final class DoltTestHarness implements AutoCloseable {
             }
         }
 
-        final Path run = options.workDirectory().resolve("provision");
-        final var args = new ArrayList<>(List.of("--provision", "--repository=JBehave Test Repo"));
-        if (effectiveLanguageId != null && !effectiveLanguageId.isBlank()) {
-            args.add("--language=" + effectiveLanguageId);
-            args.add("--samples");
+        final boolean withSamples = effectiveLanguageId != null && !effectiveLanguageId.isBlank();
+        final ProvisionedRepo provisioned = provisionRepository("JBehave Test Repo", null, effectiveLanguageId, withSamples, activePluginVersion);
+        this.repoId = provisioned.repoId();
+        this.mainHead = provisioned.mainHead();
+    }
+
+    public ProvisionedRepo provisionRepository(String repositoryName, String modelName, String languageId, boolean samples, String pluginVersion)
+            throws Exception {
+        final PluginBundle bundle = resolvePluginBundle(options.pluginDirectory(), pluginVersion,
+                options.workDirectory().resolve("plugins-staged-" + (pluginVersion == null ? "default" : pluginVersion) + "-" + UUID.randomUUID().toString().substring(0, 6)));
+        final Path run = options.workDirectory().resolve("provision-" + UUID.randomUUID().toString().substring(0, 8));
+        final var args = new ArrayList<>(List.of("--provision", "--repository=" + repositoryName));
+        if (modelName != null && !modelName.isBlank()) {
+            args.add("--model=" + modelName);
         }
-        final Process provisioner = launch(run, args);
+        if (languageId != null && !languageId.isBlank()) {
+            args.add("--language=" + languageId);
+            if (samples) {
+                args.add("--samples");
+            }
+        }
+        final Process provisioner = launch(run, args, bundle.effectivePluginDir(), bundle.mindmapHome());
         if (!provisioner.waitFor(90, TimeUnit.SECONDS)) {
             throw new IllegalStateException("Provisioning timed out.");
         }
@@ -106,19 +138,45 @@ public final class DoltTestHarness implements AutoCloseable {
         final String lastLine = log.lines().filter(l -> l.startsWith("{")).reduce((a, b) -> b)
                 .orElseThrow(() -> new IllegalStateException("Provisioning did not output repository JSON:\n" + log));
         final var parsed = JsonCodec.MAPPER.readTree(lastLine);
-        this.repoId = parsed.path("repository").asText();
-        this.mainHead = parsed.path("branch").path("head").asText();
-        seedBootstrapAdminAcl();
+        final String createdRepoId = parsed.path("repository").asText();
+        final String createdHead = parsed.path("branch").path("head").asText();
+        seedBootstrapAdminAcl(createdRepoId);
+        return new ProvisionedRepo(createdRepoId, createdHead);
+    }
+
+    public String defaultPluginVersion() {
+        return defaultPluginVersion;
+    }
+
+    public String activePluginVersion() {
+        return activePluginVersion;
+    }
+
+    public String restartWithPluginVersion(String pluginVersion) throws Exception {
+        if (server != null && server.isAlive()) {
+            server.destroyForcibly();
+            server.waitFor(15, TimeUnit.SECONDS);
+        }
+        final PluginBundle bundle = resolvePluginBundle(options.pluginDirectory(), pluginVersion,
+                options.workDirectory().resolve("plugins-staged-" + (pluginVersion == null ? "default" : pluginVersion) + "-" + (++startCount)));
+        this.effectivePluginDir = bundle.effectivePluginDir();
+        this.detectedMindmapHome = bundle.mindmapHome();
+        this.activePluginVersion = bundle.version();
+        start();
+        return baseUrl;
     }
 
     public void start() throws Exception {
-        jwtIssuer = new TestJwtIssuer();
-        final Path live = Files.createDirectories(options.workDirectory().resolve("live"));
+        if (jwtIssuer == null) {
+            jwtIssuer = new TestJwtIssuer();
+        }
+        final Path live = Files.createDirectories(options.workDirectory().resolve("live-" + (++startCount)));
         final Path log = live.resolve("server.log");
         server = launch(live, List.of(
                 "--server.port=0",
                 "--mps.server.security.enabled=true",
-                "--spring.security.oauth2.resourceserver.jwt.jwk-set-uri=" + jwtIssuer.jwksUri()));
+                "--spring.security.oauth2.resourceserver.jwt.jwk-set-uri=" + jwtIssuer.jwksUri()),
+                effectivePluginDir, detectedMindmapHome);
         final long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
         while (System.nanoTime() < deadline) {
             if (!server.isAlive()) {
@@ -129,7 +187,10 @@ public final class DoltTestHarness implements AutoCloseable {
             if (matcher.find()) {
                 baseUrl = "http://127.0.0.1:" + matcher.group(1);
                 try {
-                    final var res = HTTP.send(HttpRequest.newBuilder(URI.create(baseUrl + "/api/health")).GET().build(),
+                    if (http == null) {
+                        http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+                    }
+                    final var res = http.send(HttpRequest.newBuilder(URI.create(baseUrl + "/api/health")).GET().build(),
                             HttpResponse.BodyHandlers.ofString());
                     if (res.statusCode() == 200) {
                         return;
@@ -158,17 +219,17 @@ public final class DoltTestHarness implements AutoCloseable {
         return jwtIssuer;
     }
 
-    private void seedBootstrapAdminAcl() throws SQLException {
+    private void seedBootstrapAdminAcl(String targetRepoId) throws SQLException {
         try (final var connection = DriverManager.getConnection(databaseUrl(), options.doltUser(), options.doltPassword());
              final var stmt = connection.prepareStatement(
                      "REPLACE INTO catalog_acl (id, repo_id, subject_type, subject_id, scope_type, permission) VALUES (?, ?, 'GROUP', 'mps-admins', 'REPOSITORY', 'ADMIN')")) {
             stmt.setString(1, UUID.randomUUID().toString());
-            stmt.setString(2, repoId);
+            stmt.setString(2, targetRepoId);
             stmt.executeUpdate();
         }
     }
 
-    private Process launch(Path run, List<String> appArgs) throws IOException {
+    private Process launch(Path run, List<String> appArgs, Path pluginDir, Path mindmapHome) throws IOException {
         Files.createDirectories(run);
         final Path sdk = options.mpsHome().toAbsolutePath().normalize();
         final Path jar = options.serverJar().toAbsolutePath().normalize();
@@ -188,24 +249,65 @@ public final class DoltTestHarness implements AutoCloseable {
         env.put("MPS_SERVER_DATABASE_USER", options.doltUser());
         env.put("MPS_SERVER_DATABASE_PASSWORD", options.doltPassword());
         env.put("MPS_SERVER_DOLT_DATABASE", database);
-        env.put("MPS_SERVER_PLUGIN_DIRECTORY", effectivePluginDir == null ? "" : effectivePluginDir.toString());
-        if (detectedMindmapHome != null) {
-            env.put("MINDMAP_HOME", detectedMindmapHome.toString());
+        env.put("MPS_SERVER_PLUGIN_DIRECTORY", pluginDir == null ? "" : pluginDir.toString());
+        if (mindmapHome != null) {
+            env.put("MINDMAP_HOME", mindmapHome.toString());
         }
         return builder.start();
     }
 
-    private static Path resolvePluginDirectory(Path requested, Path stagingDir) throws IOException {
+    private static final Pattern VERSION_DIR = Pattern.compile("v(\\d+)");
+
+    static PluginBundle resolvePluginBundle(Path requested, String requestedVersion, Path stagingDir) throws IOException {
         if (requested == null) {
-            return null;
+            return new PluginBundle(null, null, null);
         }
         final Path normalized = requested.toAbsolutePath().normalize();
         if (!Files.isDirectory(normalized)) {
             throw new IllegalArgumentException("Plugin folder does not exist: " + normalized);
         }
         if (hasPluginJars(normalized)) {
-            return normalized;
+            return new PluginBundle(normalized, resolveMindmapHome(normalized, normalized, false), null);
         }
+
+        final List<Path> versionDirs;
+        try (final var walk = Files.walk(normalized, 3)) {
+            versionDirs = walk.filter(Files::isDirectory)
+                    .filter(dir -> VERSION_DIR.matcher(dir.getFileName().toString()).matches())
+                    .sorted((a, b) -> Integer.compare(parseVersionNumber(a.getFileName().toString()), parseVersionNumber(b.getFileName().toString())))
+                    .toList();
+        }
+
+        if (!versionDirs.isEmpty()) {
+            final String chosenVersion = (requestedVersion == null || requestedVersion.isBlank())
+                    ? versionDirs.getLast().getFileName().toString()
+                    : requestedVersion.strip();
+            final List<Path> matchingDirs = versionDirs.stream()
+                    .filter(dir -> chosenVersion.equals(dir.getFileName().toString()))
+                    .toList();
+            if (matchingDirs.isEmpty()) {
+                throw new IllegalArgumentException("Plugin version '" + chosenVersion + "' not found under " + normalized);
+            }
+            final var jars = new ArrayList<Path>();
+            Path mindmapHome = null;
+            for (final Path dir : matchingDirs) {
+                try (final var walk = Files.walk(dir, 3)) {
+                    walk.filter(Files::isRegularFile)
+                            .filter(DoltTestHarness::isDeployablePluginJar)
+                            .sorted()
+                            .forEach(jars::add);
+                }
+                if (mindmapHome == null) {
+                    mindmapHome = findMindmapHomeUnder(dir);
+                }
+            }
+            if (jars.isEmpty()) {
+                throw new IllegalArgumentException("No compiled plugin JARs found for version '" + chosenVersion + "' under " + normalized);
+            }
+            stagePluginJars(stagingDir, jars);
+            return new PluginBundle(stagingDir, mindmapHome, chosenVersion);
+        }
+
         // Support parent plugin folders (e.g. src/test/resources/plugin) containing nested <name>/target/*.jar artifacts
         final List<Path> nestedJars;
         try (final var walk = Files.walk(normalized, 3)) {
@@ -215,13 +317,29 @@ public final class DoltTestHarness implements AutoCloseable {
                     .toList();
         }
         if (nestedJars.isEmpty()) {
-            return normalized;
+            return new PluginBundle(normalized, resolveMindmapHome(normalized, normalized, true), null);
+        }
+        stagePluginJars(stagingDir, nestedJars);
+        return new PluginBundle(stagingDir, resolveMindmapHome(normalized, stagingDir, true), null);
+    }
+
+    private static int parseVersionNumber(String name) {
+        final var matcher = VERSION_DIR.matcher(name);
+        return matcher.matches() ? Integer.parseInt(matcher.group(1)) : 0;
+    }
+
+    private static void stagePluginJars(Path stagingDir, List<Path> jars) throws IOException {
+        if (Files.isDirectory(stagingDir)) {
+            try (final var existing = Files.list(stagingDir)) {
+                for (final Path entry : existing.toList()) {
+                    Files.deleteIfExists(entry);
+                }
+            }
         }
         Files.createDirectories(stagingDir);
-        for (final Path jar : nestedJars) {
+        for (final Path jar : jars) {
             Files.copy(jar, stagingDir.resolve(jar.getFileName()), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
-        return stagingDir;
     }
 
     private static boolean hasPluginJars(Path dir) throws IOException {
@@ -238,28 +356,39 @@ public final class DoltTestHarness implements AutoCloseable {
                 && !name.endsWith("-javadoc.jar");
     }
 
-    private static Path resolveMindmapHome(Path requestedPluginDir, Path effectivePluginDir) throws IOException {
-        final String configured = System.getenv().getOrDefault("MPS_TEST_MINDMAP_HOME", System.getenv().getOrDefault("MINDMAP_HOME", ""));
-        if (!configured.isBlank()) {
-            final Path path = Path.of(configured).toAbsolutePath().normalize();
-            if (Files.isRegularFile(path.resolve(".mps/modules.xml"))) {
-                return path;
-            }
-        }
-        for (final Path root : List.of(effectivePluginDir, requestedPluginDir)) {
-            if (root == null || !Files.isDirectory(root)) {
-                continue;
-            }
-            try (final var walk = Files.walk(root, 4)) {
-                final var found = walk.filter(Files::isDirectory)
-                        .filter(dir -> Files.isRegularFile(dir.resolve(".mps/modules.xml")))
-                        .findFirst();
-                if (found.isPresent()) {
-                    return found.get();
+    private static Path resolveMindmapHome(Path requestedPluginDir, Path effectivePluginDir, boolean allowEnvOverride) throws IOException {
+        if (allowEnvOverride) {
+            final String configured = System.getenv().getOrDefault("MPS_TEST_MINDMAP_HOME", System.getenv().getOrDefault("MINDMAP_HOME", ""));
+            if (!configured.isBlank()) {
+                final Path path = Path.of(configured).toAbsolutePath().normalize();
+                if (Files.isRegularFile(path.resolve(".mps/modules.xml"))) {
+                    return path;
                 }
             }
         }
+        for (final Path root : List.of(effectivePluginDir, requestedPluginDir)) {
+            final Path found = findMindmapHomeUnder(root);
+            if (found != null) {
+                return found;
+            }
+        }
         return null;
+    }
+
+    private static Path findMindmapHomeUnder(Path root) throws IOException {
+        if (root == null || !Files.isDirectory(root)) {
+            return null;
+        }
+        final Path targetMps = root.resolve("target/mps");
+        if (Files.isRegularFile(targetMps.resolve(".mps/modules.xml"))) {
+            return targetMps;
+        }
+        try (final var walk = Files.walk(root, 4)) {
+            return walk.filter(Files::isDirectory)
+                    .filter(dir -> Files.isRegularFile(dir.resolve(".mps/modules.xml")))
+                    .findFirst()
+                    .orElse(null);
+        }
     }
 
     private static String resolveLanguageId(String explicit, Path effectivePluginDir, Path mindmapHome) {

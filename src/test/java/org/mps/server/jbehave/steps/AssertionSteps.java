@@ -130,6 +130,41 @@ public final class AssertionSteps {
         assertPropertiesMatch(details, expectedTable);
     }
 
+    @Then("node $nodeAlias does not have property $propName")
+    public void assertNodePropertyUnset(String nodeAlias, String propName) {
+        final NodeRef ref = context.resolveNode(nodeAlias);
+        final NodeDetailsDto details = context.nodeDetails(context.currentBranch(), ref.modelId(), ref.nodeId());
+        assertPropertyUnset(details, propName);
+    }
+
+    @Then(value = "node $nodeAlias in commit $commitAlias does not have property $propName", priority = 10)
+    public void assertNodePropertyUnsetInCommit(String nodeAlias, String commitAlias, String propName) {
+        final NodeRef ref = context.resolveNode(nodeAlias);
+        final String commitId = context.resolveCommitId(commitAlias);
+        final NodeDetailsDto details = context.getJson(
+                "/api/repositories/" + ScenarioContext.enc(context.currentRepoId()) + "/commits/" + ScenarioContext.enc(commitId)
+                        + "/models/" + ScenarioContext.enc(ref.modelId()) + "/nodes/" + ScenarioContext.enc(ref.nodeId()),
+                NodeDetailsDto.class);
+        assertPropertyUnset(details, propName);
+    }
+
+    @Then("node $nodeAlias has concept $conceptName")
+    public void assertNodeConcept(String nodeAlias, String conceptName) {
+        final NodeRef ref = context.resolveNode(nodeAlias);
+        final NodeDetailsDto details = context.nodeDetails(context.currentBranch(), ref.modelId(), ref.nodeId());
+        assertTrue(ScenarioContext.matchesFeature(details.getConcept().getName(), conceptName),
+                "Expected node " + nodeAlias + " to have concept '" + conceptName + "', but was '" + details.getConcept().getName() + "'");
+    }
+
+    private static void assertPropertyUnset(NodeDetailsDto details, String propName) {
+        final var field = details.getProperties().stream()
+                .filter(p -> ScenarioContext.matchesFeature(p.getFeature().getName(), propName))
+                .findFirst();
+        assertTrue(field.isEmpty() || field.get().getValue() == null,
+                "Expected property '" + propName + "' to be absent or null on node " + details.getId()
+                        + ", but was: " + (field.isPresent() ? field.get().getValue() : null));
+    }
+
     @Then("node $nodeAlias has references: $expectedTable")
     public void assertNodeReferences(String nodeAlias, ExamplesTable expectedTable) {
         assertNodeReferencesOnBranch(nodeAlias, context.currentBranch(), expectedTable);

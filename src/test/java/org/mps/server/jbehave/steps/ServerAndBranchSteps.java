@@ -38,6 +38,38 @@ public final class ServerAndBranchSteps {
         assertTrue(present, "Expected language provider '" + pluginId + "' to be registered in /api/languages");
     }
 
+    @Given(value = "the MPS backend is running with language plugin $pluginId version $version", priority = 10)
+    public void ensureRunningWithPluginVersion(String pluginId, String version) throws Exception {
+        context.restartBackendWithPluginVersion(version);
+        verifyRunningWithPlugin(pluginId);
+    }
+
+    @When("the MPS backend restarts with language plugin version $version")
+    public void restartWithPluginVersion(String version) throws Exception {
+        context.restartBackendWithPluginVersion(version);
+        final HttpOutcome health = context.get("/api/health");
+        ScenarioContext.assertStatus(200, health);
+        assertEquals("ready", health.json().path("status").asText());
+    }
+
+    @Given("a repository \"$repoName\" is provisioned with language $provider from plugin $version and model $modelName")
+    public void provisionRepositoryWithPluginVersion(String repoName, String provider, String version, String modelName) throws Exception {
+        final var repo = context.provisionRepository(repoName, modelName, provider, false, version);
+        context.selectProvisionedRepository(repo);
+    }
+
+    @Then("language provider $provider supports releases: $releasesTable")
+    public void assertProviderReleases(String provider, ExamplesTable releasesTable) {
+        final List<Integer> versions = context.languages().stream()
+                .filter(r -> provider.equals(r.getProvider()))
+                .map(r -> r.getVersion().getVersion())
+                .toList();
+        for (final Map<String, String> row : releasesTable.getRows()) {
+            final int expected = Integer.parseInt(row.get("version"));
+            assertTrue(versions.contains(expected), "Expected release " + expected + " for provider '" + provider + "'. Found: " + versions);
+        }
+    }
+
     @When("a client requests server health")
     public void requestHealth() {
         context.get("/api/health");
