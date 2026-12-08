@@ -17,7 +17,7 @@ public final class MergeDiff {
     }
 
     private record Key(
-            String kind,
+            MergeFieldKind kind,
             String id) {
     }
 
@@ -49,7 +49,8 @@ public final class MergeDiff {
                 continue;
             }
             final var visible = last != null ? last : first != null ? first : ours;
-            final String kind = !incoming ? "target-only" : first == null ? "added" : last == null ? "deleted" : "modified";
+            final MergeNodeKind kind = !incoming ? MergeNodeKind.TARGET_ONLY
+                    : first == null ? MergeNodeKind.ADDED : last == null ? MergeNodeKind.DELETED : MergeNodeKind.MODIFIED;
             changes.add(new MergeNode(id, label(visible.node()), visible.node().concept().name(), visible.depth(), kind, fields));
         }
         return changes;
@@ -83,20 +84,20 @@ public final class MergeDiff {
             return Map.of();
         }
         final var result = new LinkedHashMap<Key, Value>();
-        result.put(new Key("Node", "presence"), new Value("Presence", "Present"));
-        result.put(new Key("Node", "concept"), new Value("Concept", location.node().concept()));
+        result.put(new Key(MergeFieldKind.NODE, "presence"), new Value("Presence", "Present"));
+        result.put(new Key(MergeFieldKind.NODE, "concept"), new Value("Concept", location.node().concept()));
         if (root != null) {
-            result.put(new Key("Root", "folder"), new Value("Folder", root.folder()));
+            result.put(new Key(MergeFieldKind.ROOT, "folder"), new Value("Folder", root.folder()));
         }
         if (location.parent() != null) {
-            result.put(new Key("Containment", "parent"), new Value("Parent", location.parent()));
-            result.put(new Key("Containment", "role"), new Value("Role", location.role()));
+            result.put(new Key(MergeFieldKind.CONTAINMENT, "parent"), new Value("Parent", location.parent()));
+            result.put(new Key(MergeFieldKind.CONTAINMENT, "role"), new Value("Role", location.role()));
         }
         for (final var property : location.node().properties()) {
-            result.put(new Key("Property", property.feature().id()), new Value(property.feature().name(), property.value()));
+            result.put(new Key(MergeFieldKind.PROPERTY, property.feature().id()), new Value(property.feature().name(), property.value()));
         }
         for (final var reference : location.node().references()) {
-            result.put(new Key("Reference", reference.feature().id()), new Value(reference.feature().name(), reference.target()));
+            result.put(new Key(MergeFieldKind.REFERENCE, reference.feature().id()), new Value(reference.feature().name(), reference.target()));
         }
         return result;
     }
@@ -135,7 +136,7 @@ public final class MergeDiff {
             final var current = ours.getOrDefault(role, List.of());
             final boolean reordered = reordered(left, right);
             if (reordered || (threeWay && reordered(left, current))) {
-                fields.add(new MergeField("Containment", role.name() + " order", left, threeWay ? current : null, right));
+                fields.add(new MergeField(MergeFieldKind.CONTAINMENT, role.name() + " order", left, threeWay ? current : null, right));
             }
             incoming |= reordered;
         }

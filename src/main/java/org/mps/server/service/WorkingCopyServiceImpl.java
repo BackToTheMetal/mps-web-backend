@@ -20,12 +20,14 @@ import org.mps.server.model.BranchCheckout;
 import org.mps.server.model.BranchKey;
 import org.mps.server.model.ConflictException;
 import org.mps.server.model.EditCommand;
+import org.mps.server.model.EditKind;
 import org.mps.server.model.InvalidInputException;
 import org.mps.server.model.Manifest;
 import org.mps.server.model.ModelEdit;
 import org.mps.server.model.ModelInfo;
 import org.mps.server.model.Permission;
 import org.mps.server.model.ProjectBatch;
+import org.mps.server.model.ReceiptOperation;
 import org.mps.server.model.RootData;
 import org.mps.server.model.RootKey;
 import org.mps.server.model.TargetRef;
@@ -152,7 +154,7 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
     }
 
     private ProjectBatch acceptCurrent(BranchKey key, EditRequest command, String id, String fingerprint, Slot slot) {
-        final var replayed = replay(store, key, "edit", id, fingerprint, ProjectBatch.class);
+        final var replayed = replay(store, key, ReceiptOperation.EDIT, id, fingerprint, ProjectBatch.class);
         if (replayed.isPresent()) {
             return replayed.get();
         }
@@ -180,8 +182,8 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
             final var prepared = runtime.write(() -> apply(cached.workingManifest(), cached.revision(), command));
             final var priorPayloads = prepared.roots().isEmpty() ? Map.<RootKey, Map<String, String>>of() : store.readWorkingBlockPayloads(key, prepared.roots().keySet());
             final var encoded = blocks.update(cached.workingManifest(), cached.workingManifest().models(), prepared.roots(), priorPayloads);
-            final var result = persist(draft, cached.headManifest(), encoded, false, prepared.accepted(), prepared.roots().keySet().stream().sorted().toList(), List.of(), "edit",
-                    id, command.id(), fingerprint);
+            final var result = persist(draft, cached.headManifest(), encoded, false, prepared.accepted(), prepared.roots().keySet().stream().sorted().toList(), List.of(),
+                    ReceiptOperation.EDIT, id, command.id(), fingerprint);
             slot.cached = new CachedDraft(result.checkout(), encoded.manifest(), cached.revision(), cached.headManifest());
             return result.batch();
         } catch (RuntimeException | Error failure) {
@@ -193,7 +195,7 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
     private static boolean canRebase(BranchCheckout draft, EditRequest command) {
         return command.allowRebase() && !command.edits().isEmpty() && command.revision() >= draft.publishedAt() && command.revision() <= draft.state().revision()
                 && command.revision() >= draft.state().revision() - ModelStorageRepository.RETAINED_BATCHES
-                && command.edits().stream().allMatch(e -> "property".equals(e.edit().kind()) || "folder".equals(e.edit().kind()));
+                && command.edits().stream().allMatch(e -> e.edit().kind() == EditKind.PROPERTY || e.edit().kind() == EditKind.FOLDER);
     }
 
     private void authorizeEdits(String repoId, Manifest manifest, RepositoryRevision view, EditRequest command) {
@@ -202,11 +204,11 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
             for (final var requested : command.edits()) {
                 final ModelInfo info = manifest.requireModel(requested.model());
                 final EditCommand edit = requested.edit();
-                if ("add".equals(edit.kind()) && edit.parent() == null) {
+                if (edit.kind() == EditKind.ADD && edit.parent() == null) {
                     acl.requireRoot(info.id(), edit.folder(), edit.node(), Permission.WRITE);
                     continue;
                 }
-                if ("add".equals(edit.kind())) {
+                if (edit.kind() == EditKind.ADD) {
                     final var parentRoot = ModelTree.require(view.model(info.id()), edit.parent()).getContainingRoot();
                     acl.requireRoot(info.id(), ModelTree.folder(parentRoot), id(parentRoot), Permission.WRITE);
                     continue;
@@ -215,9 +217,9 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
                 final var sourceRoot = node.getContainingRoot();
                 final String sourceFolder = ModelTree.folder(sourceRoot);
                 acl.requireRoot(info.id(), sourceFolder, id(sourceRoot), Permission.WRITE);
-                if ("folder".equals(edit.kind())) {
+                if (edit.kind() == EditKind.FOLDER) {
                     acl.requireRoot(info.id(), edit.folder(), id(sourceRoot), Permission.WRITE);
-                } else if ("move".equals(edit.kind())) {
+                } else if (edit.kind() == EditKind.MOVE) {
                     if (edit.parent() == null) {
                         acl.requireRoot(info.id(), edit.folder() == null ? sourceFolder : edit.folder(), id(sourceRoot), Permission.WRITE);
                     } else {
@@ -270,10 +272,10 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
     private static List<RootKey> affectedRoots(String modelId, RepositoryRevision view, EditCommand edit) {
         final var model = view.model(modelId);
         final var keys = new ArrayList<RootKey>();
-        if (!"add".equals(edit.kind())) {
+        if (edit.kind() != EditKind.ADD) {
             keys.add(new RootKey(modelId, id(ModelTree.require(model, edit.node()).getContainingRoot())));
         }
-        if ("add".equals(edit.kind()) || "move".equals(edit.kind())) {
+        if (edit.kind() == EditKind.ADD || edit.kind() == EditKind.MOVE) {
             final String root = edit.parent() == null ? edit.node() : id(ModelTree.require(model, edit.parent()).getContainingRoot());
             keys.add(new RootKey(modelId, root));
         }
@@ -305,7 +307,7 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
         final Slot slot = slot(key);
         slot.lock.lock();
         try {
-            final var replayed = replay(store, key, "model", id, fingerprint, ProjectBatch.class);
+            final var replayed = replay(store, key, ReceiptOperation.MODEL, id, fingerprint, ProjectBatch.class);
             if (replayed.isPresent()) {
                 return DtoConverter.toDto(replayed.get());
             }
@@ -336,7 +338,7 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
         final Slot slot = slot(key);
         slot.lock.lock();
         try {
-            final var replayed = replay(store, key, "model", id, fingerprint, ProjectBatch.class);
+            final var replayed = replay(store, key, ReceiptOperation.MODEL, id, fingerprint, ProjectBatch.class);
             if (replayed.isPresent()) {
                 return DtoConverter.toDto(replayed.get());
             }
@@ -360,7 +362,7 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
         final var prior = models.put(model.id(), model);
         final var encoded = new BlockSnapshots.Encoded(new Manifest(models, workingManifest.roots()), Map.of());
         final Manifest base = store.requireRevision(draft.key().repository(), draft.state().head()).manifest();
-        final var result = persist(draft, base, encoded, true, List.of(), List.of(), model.equals(prior) ? List.of() : List.of(model), "model", id, resultId, fingerprint);
+        final var result = persist(draft, base, encoded, true, List.of(), List.of(), model.equals(prior) ? List.of() : List.of(model), ReceiptOperation.MODEL, id, resultId, fingerprint);
         invalidate(slot);
         return result.batch();
     }
@@ -393,14 +395,14 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
         slot.lock.lock();
         try {
             final String fingerprint = fingerprint(request);
-            final var replayed = replay(store, key, "discard", null, fingerprint, WorkingCopyState.class);
+            final var replayed = replay(store, key, ReceiptOperation.DISCARD, null, fingerprint, WorkingCopyState.class);
             if (replayed.isPresent()) {
                 return DtoConverter.toDto(replayed.get());
             }
             final var before = store.requireCheckout(key);
             expect(before, request.getEpoch(), request.getRevision(), null);
             final var reset = clean(key, before.name(), before.sequence() + 1, before.state().head());
-            store.discardWorkingChanges(before, reset, receipt("discard", null, fingerprint, reset.state()));
+            store.discardWorkingChanges(before, reset, receipt(ReceiptOperation.DISCARD, null, fingerprint, reset.state()));
             invalidate(slot);
             return DtoConverter.toDto(reset.state());
         } finally {
@@ -427,7 +429,7 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
     }
 
     private Saved persist(BranchCheckout before, Manifest base, BlockSnapshots.Encoded encoded, boolean modelsChanged, List<ModelEdit> edits, List<RootKey> roots,
-            List<ModelInfo> models, String operation, String id, String resultId, String fingerprint) {
+            List<ModelInfo> models, ReceiptOperation operation, String id, String resultId, String fingerprint) {
 
         final boolean effective = !edits.isEmpty() || !models.isEmpty();
         final long revision = before.state().revision() + (effective ? 1 : 0);

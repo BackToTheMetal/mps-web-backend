@@ -2,6 +2,6 @@ package org.mps.server.model;
 
 public record MergeRootChange(
         RootSummary root,
-        String kind,
+        MergeChangeKind kind,
         String model) {
 }

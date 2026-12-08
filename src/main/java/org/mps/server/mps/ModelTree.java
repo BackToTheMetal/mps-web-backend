@@ -10,6 +10,7 @@ import org.jetbrains.mps.openapi.language.SProperty;
 import org.jetbrains.mps.openapi.model.SNode;
 import org.mps.server.model.AstRoot;
 import org.mps.server.model.EditCommand;
+import org.mps.server.model.EditKind;
 import org.mps.server.model.InvalidInputException;
 import org.mps.server.model.RootSummary;
 import org.mps.server.rest.dto.RootDto;
@@ -65,7 +66,7 @@ public final class ModelTree {
      * Applies a normalized {@link EditCommand} to {@code model} and returns {@code true} if the model changed.
      */
     public static boolean apply(MemoryModel model, EditCommand edit) {
-        if ("add".equals(edit.kind())) {
+        if (edit.kind() == EditKind.ADD) {
             if (edit.parent() == null) {
                 load(model, new AstRoot(edit.folder(), edit.tree()));
             } else {
@@ -75,8 +76,8 @@ public final class ModelTree {
         }
         final SNode node = require(model, edit.node());
         switch (edit.kind()) {
-            case "remove" -> remove(model, node);
-            case "move" -> {
+            case REMOVE -> remove(model, node);
+            case MOVE -> {
                 final String oldFolder = node.getParent() == null ? folder(node) : "";
                 remove(model, node);
                 if (edit.parent() == null) {
@@ -89,27 +90,28 @@ public final class ModelTree {
                     insert(model, edit, node);
                 }
             }
-            case "property" -> {
+            case PROPERTY -> {
                 final var property = property(edit.feature());
                 if (Objects.equals(node.getProperty(property), edit.value())) {
                     return false;
                 }
                 node.setProperty(property, edit.value());
             }
-            case "reference" -> {
+            case REFERENCE -> {
                 final var link = reference(edit.feature());
                 if (Objects.equals(target(node.getReference(link), model), edit.target())) {
                     return false;
                 }
                 setTarget(node, link, edit.target());
             }
-            case "folder" -> {
+            case FOLDER -> {
                 if (folder(node).equals(edit.folder())) {
                     return false;
                 }
                 setFolder(node, edit.folder());
             }
-            default -> throw new InvalidInputException("Unknown edit " + edit.kind());
+            case ADD, INSTANTIATE_TEMPLATE, CREATE_CHILD, CREATE_ROOT ->
+                    throw new InvalidInputException("Unknown edit " + edit.kind().wire());
         }
         return true;
     }

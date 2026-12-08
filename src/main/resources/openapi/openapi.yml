@@ -1427,13 +1427,16 @@ components:
           items:
             $ref: '#/components/schemas/ModelSnapshotDto'
 
+    EditKindDto:
+      type: string
+      enum: [add, remove, move, property, reference, folder, instantiateTemplate, createChild, createRoot]
+
     EditDto:
       type: object
       required: [kind]
       properties:
         kind:
-          type: string
-          minLength: 1
+          $ref: '#/components/schemas/EditKindDto'
         node:
           type: string
         parent:
@@ -1746,6 +1749,22 @@ components:
         state:
           $ref: '#/components/schemas/StateDto'
 
+    MergeStatusDto:
+      type: string
+      enum: [already-merged, conflicted, merged]
+
+    MergeChangeKindDto:
+      type: string
+      enum: [added, deleted, modified]
+
+    MergeNodeKindDto:
+      type: string
+      enum: [added, deleted, modified, target-only]
+
+    MergeFieldKindDto:
+      type: string
+      enum: [Node, Root, Containment, Property, Reference]
+
     MergeRootChangeDto:
       type: object
       required: [root]
@@ -1753,7 +1772,7 @@ components:
         root:
           $ref: '#/components/schemas/RootSummaryDto'
         kind:
-          type: string
+          $ref: '#/components/schemas/MergeChangeKindDto'
         model:
           type: string
 
@@ -1779,14 +1798,14 @@ components:
         name:
           type: string
         kind:
-          type: string
+          $ref: '#/components/schemas/MergeChangeKindDto'
 
     MergeReportDto:
       type: object
       required: [status, before, after, roots, conflicts]
       properties:
         status:
-          type: string
+          $ref: '#/components/schemas/MergeStatusDto'
         before:
           type: string
         after:
@@ -1822,7 +1841,7 @@ components:
       required: [kind, name]
       properties:
         kind:
-          type: string
+          $ref: '#/components/schemas/MergeFieldKindDto'
         name:
           type: string
         before:
@@ -1845,7 +1864,7 @@ components:
         depth:
           type: integer
         kind:
-          type: string
+          $ref: '#/components/schemas/MergeNodeKindDto'
         fields:
           type: array
           items:

@@ -38,6 +38,7 @@ import org.mps.server.model.ProjectBatch;
 import org.mps.server.model.ProjectFeed;
 import org.mps.server.model.PropertyValue;
 import org.mps.server.model.Receipt;
+import org.mps.server.model.ReceiptOperation;
 import org.mps.server.model.RepositoryInfo;
 import org.mps.server.model.RootData;
 import org.mps.server.model.RootKey;
@@ -340,7 +341,7 @@ class PublicationServiceTest {
             commitPayloads.put(commit.id(), candidatePayloads);
             checkout = next;
             if (receipt != null) {
-                receipts.put(receipt.operation() + ":" + receipt.id(), receipt);
+                receipts.put(receipt.operation().wire() + ":" + receipt.id(), receipt);
             }
         }
 
@@ -412,8 +413,8 @@ class PublicationServiceTest {
         }
 
         @Override
-        public Optional<Receipt> findReceipt(BranchKey key, String operation, String requestId) {
-            return Optional.ofNullable(receipts.get(operation + ":" + requestId));
+        public Optional<Receipt> findReceipt(BranchKey key, ReceiptOperation operation, String requestId) {
+            return Optional.ofNullable(receipts.get(operation.wire() + ":" + requestId));
         }
 
         @Override public List<RepositoryInfo> listRepositories() { throw new UnsupportedOperationException(); }

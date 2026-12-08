@@ -17,10 +17,12 @@ import org.mps.server.model.UnavailableException;
 import org.mps.server.model.ValidationException;
 import org.mps.server.rest.dto.DiagnosticDto;
 import org.mps.server.rest.dto.ErrorBodyDto;
+import org.mps.server.rest.dto.MergeChangeKindDto;
 import org.mps.server.rest.dto.MergeConflictDto;
 import org.mps.server.rest.dto.MergeModelChangeDto;
 import org.mps.server.rest.dto.MergeReportDto;
 import org.mps.server.rest.dto.MergeRootChangeDto;
+import org.mps.server.rest.dto.MergeStatusDto;
 import org.mps.server.rest.dto.RootSummaryDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -152,10 +154,16 @@ public class GlobalExceptionHandler {
         if (report == null) {
             return null;
         }
-        final var roots = report.roots().stream().map(r -> new MergeRootChangeDto(new RootSummaryDto(r.root().id(), r.root().folder(), r.root().label(), r.root().concept()))
-                        .kind(r.kind()).model(r.model())).toList();
+        final var roots = report.roots().stream()
+                .map(r -> new MergeRootChangeDto(new RootSummaryDto(r.root().id(), r.root().folder(), r.root().label(), r.root().concept()))
+                        .kind(r.kind() == null ? null : MergeChangeKindDto.fromValue(r.kind().wire()))
+                        .model(r.model()))
+                .toList();
         final var conflicts = report.conflicts().stream().map(c -> new MergeConflictDto(c.message()).root(c.root()).node(c.node()).model(c.model())).toList();
-        final var models = report.models().stream().map(m -> new MergeModelChangeDto(m.model(), m.name(), m.kind())).toList();
-        return new MergeReportDto(report.status(), report.before(), report.after(), roots, conflicts).target(report.target()).models(models.isEmpty() ? null : models);
+        final var models = report.models().stream()
+                .map(m -> new MergeModelChangeDto(m.model(), m.name(), MergeChangeKindDto.fromValue(m.kind().wire())))
+                .toList();
+        return new MergeReportDto(MergeStatusDto.fromValue(report.status().wire()), report.before(), report.after(), roots, conflicts)
+                .target(report.target()).models(models.isEmpty() ? null : models);
     }
 }

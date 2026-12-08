@@ -1,7 +1,7 @@
 package org.mps.server.model;
 
 public record EditCommand(
-        String kind,
+        EditKind kind,
         String node,
         String parent,
         Feature feature,
@@ -12,10 +12,10 @@ public record EditCommand(
         String folder) {
 
     public static EditCommand add(String parent, Feature role, String before, AstNode tree, String folder) {
-        return new EditCommand("add", tree.id(), parent, role, before, null, null, tree, folder);
+        return new EditCommand(EditKind.ADD, tree.id(), parent, role, before, null, null, tree, folder);
     }
 
     public static EditCommand folder(String node, String folder) {
-        return new EditCommand("folder", node, null, null, null, null, null, null, folder);
+        return new EditCommand(EditKind.FOLDER, node, null, null, null, null, null, null, folder);
     }
 }

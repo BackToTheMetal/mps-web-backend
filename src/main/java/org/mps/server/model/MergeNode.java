@@ -7,6 +7,6 @@ public record MergeNode(
         String label,
         String concept,
         int depth,
-        String kind,
+        MergeNodeKind kind,
         List<MergeField> fields) {
 }

@@ -14,6 +14,7 @@ import org.mps.server.model.Digests;
 import org.mps.server.model.JsonCodec;
 import org.mps.server.model.Manifest;
 import org.mps.server.model.Receipt;
+import org.mps.server.model.ReceiptOperation;
 import org.mps.server.model.WorkingCopyState;
 import org.mps.server.repository.ModelStorageRepository;
 
@@ -66,11 +67,11 @@ final class CheckoutSupport {
         return Digests.sha256(JsonCodec.write(command));
     }
 
-    static Receipt receipt(String operation, String id, String fingerprint, Object result) {
+    static Receipt receipt(ReceiptOperation operation, String id, String fingerprint, Object result) {
         return new Receipt(operation, id == null ? fingerprint : id, fingerprint, result == null ? "" : JsonCodec.write(result));
     }
 
-    static <T> Optional<T> replay(ModelStorageRepository store, BranchKey key, String operation, String id, String fingerprint, Class<T> type) {
+    static <T> Optional<T> replay(ModelStorageRepository store, BranchKey key, ReceiptOperation operation, String id, String fingerprint, Class<T> type) {
 
         final Optional<Receipt> saved = store.findReceipt(key, operation, id == null ? fingerprint : id);
         if (saved.isEmpty()) {

@@ -165,7 +165,7 @@ class AuthorizationServiceTest {
         @Override public java.util.Map<org.mps.server.model.RootKey, org.mps.server.model.AstRoot> readAllWorkingRoots(org.mps.server.model.BranchKey key) { throw new UnsupportedOperationException(); }
         @Override public java.util.Map<org.mps.server.model.RootKey, org.mps.server.model.AstRoot> readAllRevisionRoots(String repoId, String commitId) { throw new UnsupportedOperationException(); }
         @Override public org.mps.server.model.Manifest readWorkingManifest(org.mps.server.model.BranchKey key) { throw new UnsupportedOperationException(); }
-        @Override public java.util.Optional<org.mps.server.model.Receipt> findReceipt(org.mps.server.model.BranchKey key, String operation, String requestId) { throw new UnsupportedOperationException(); }
+        @Override public java.util.Optional<org.mps.server.model.Receipt> findReceipt(org.mps.server.model.BranchKey key, org.mps.server.model.ReceiptOperation operation, String requestId) { throw new UnsupportedOperationException(); }
         @Override public org.mps.server.model.ProjectFeed readChanges(org.mps.server.model.BranchKey key, String epoch, long since) { throw new UnsupportedOperationException(); }
         @Override public void provisionRepository(org.mps.server.model.RepositoryInfo repository, org.mps.server.model.BranchCheckout initialBranch, org.mps.server.model.CommitInfo initialCommit, org.mps.server.model.BlockSnapshots.Encoded encoded) { throw new UnsupportedOperationException(); }
         @Override public org.mps.server.model.BranchInfo forkBranch(org.mps.server.model.BranchCheckout initialBranch, String fromCommitId) { throw new UnsupportedOperationException(); }

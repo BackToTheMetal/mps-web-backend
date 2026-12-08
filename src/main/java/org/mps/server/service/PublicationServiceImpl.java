@@ -28,6 +28,7 @@ import org.mps.server.model.ModelInfo;
 import org.mps.server.model.NotFoundException;
 import org.mps.server.model.Permission;
 import org.mps.server.model.ProjectBatch;
+import org.mps.server.model.ReceiptOperation;
 import org.mps.server.model.RootData;
 import org.mps.server.model.RootKey;
 import org.mps.server.model.ValidationException;
@@ -109,7 +110,7 @@ public class PublicationServiceImpl implements PublicationService {
         final String id = request.getRequestId() == null ? null : uuid(request.getRequestId(), "request ID");
         final String fingerprint = fingerprint(request);
 
-        final var replayed = replay(store, key, "commit", id, fingerprint, CommitReceiptPayload.class);
+        final var replayed = replay(store, key, ReceiptOperation.COMMIT, id, fingerprint, CommitReceiptPayload.class);
         if (replayed.isPresent()) {
             return new PublishedDto(DtoConverter.toDto(replayed.get().commit()), DtoConverter.toDto(replayed.get().state()));
         }
@@ -132,11 +133,11 @@ public class PublicationServiceImpl implements PublicationService {
         final var feed = new ProjectBatch(null, next.state(), List.of(), List.of(), List.of());
 
         try {
-            store.commitWorkingCopy(copy, next, commit, receipt("commit", id, fingerprint, payload), feed, plan.partialCommit());
+            store.commitWorkingCopy(copy, next, commit, receipt(ReceiptOperation.COMMIT, id, fingerprint, payload), feed, plan.partialCommit());
             workingCopies.invalidateBranch(key);
             return new PublishedDto(DtoConverter.toDto(commit), DtoConverter.toDto(next.state()));
         } catch (ConflictException conflict) {
-            final var retryReplay = replay(store, key, "commit", id, fingerprint, CommitReceiptPayload.class);
+            final var retryReplay = replay(store, key, ReceiptOperation.COMMIT, id, fingerprint, CommitReceiptPayload.class);
             if (retryReplay.isPresent()) {
                 return new PublishedDto(DtoConverter.toDto(retryReplay.get().commit()), DtoConverter.toDto(retryReplay.get().state()));
             }
@@ -348,7 +349,7 @@ public class PublicationServiceImpl implements PublicationService {
         final String id = request.getRequestId() == null ? null : uuid(request.getRequestId(), "request ID");
         final String fingerprint = fingerprint(request);
 
-        final var replayed = replay(store, key, "merge", id, fingerprint, DoltModelStorageRepository.MergedReceiptPayload.class);
+        final var replayed = replay(store, key, ReceiptOperation.MERGE, id, fingerprint, DoltModelStorageRepository.MergedReceiptPayload.class);
         if (replayed.isPresent()) {
             final var r = replayed.get();
             return new MergedDto(DtoConverter.toDto(r.commit()), DtoConverter.toDto(r.state()), DtoConverter.toDto(r.report()));
@@ -368,7 +369,7 @@ public class PublicationServiceImpl implements PublicationService {
         final BranchCheckout next = clean(key, copy.name(), copy.sequence() + 1, mergeCommit.id());
 
         try {
-            final var outcome = store.mergeBranches(copy, sourceKey, sourceHead, mergeCommit, next, receipt("merge", id, fingerprint, null), this::validateMergedCandidate);
+            final var outcome = store.mergeBranches(copy, sourceKey, sourceHead, mergeCommit, next, receipt(ReceiptOperation.MERGE, id, fingerprint, null), this::validateMergedCandidate);
 
             if (outcome.conflicted()) {
                 final String message = outcome.report().conflicts().isEmpty() ? "Merge conflicted." : outcome.report().conflicts().getFirst().message();
@@ -380,7 +381,7 @@ public class PublicationServiceImpl implements PublicationService {
             workingCopies.invalidateBranch(key);
             return new MergedDto(DtoConverter.toDto(outcome.commit()), DtoConverter.toDto(outcome.nextCheckout().state()), DtoConverter.toDto(outcome.report()));
         } catch (ConflictException conflict) {
-            final var retryReplay = replay(store, key, "merge", id, fingerprint, DoltModelStorageRepository.MergedReceiptPayload.class);
+            final var retryReplay = replay(store, key, ReceiptOperation.MERGE, id, fingerprint, DoltModelStorageRepository.MergedReceiptPayload.class);
             if (retryReplay.isPresent()) {
                 final var r = retryReplay.get();
                 return new MergedDto(DtoConverter.toDto(r.commit()), DtoConverter.toDto(r.state()), DtoConverter.toDto(r.report()));
@@ -458,7 +459,7 @@ public class PublicationServiceImpl implements PublicationService {
         final String id = request.getRequestId() == null ? null : uuid(request.getRequestId(), "request ID");
         final String fingerprint = fingerprint(request);
 
-        final var replayed = replay(store, key, "upgrade", id, fingerprint, UpgradeReceiptPayload.class);
+        final var replayed = replay(store, key, ReceiptOperation.UPGRADE, id, fingerprint, UpgradeReceiptPayload.class);
         if (replayed.isPresent()) {
             final var r = replayed.get();
             final var steps = r.steps().stream().map(s -> new UpgradeStepDto(s.provider(), s.from(), s.to())).toList();
@@ -475,12 +476,12 @@ public class PublicationServiceImpl implements PublicationService {
         final var receiptPayload = new UpgradeReceiptPayload(commit, next.state(), plan.steps(), plan.models());
 
         try {
-            store.upgradeBranch(draft, next, commit, plan.encoded(), receipt("upgrade", id, fingerprint, receiptPayload));
+            store.upgradeBranch(draft, next, commit, plan.encoded(), receipt(ReceiptOperation.UPGRADE, id, fingerprint, receiptPayload));
             workingCopies.invalidateBranch(key);
             final var steps = plan.steps().stream().map(s -> new UpgradeStepDto(s.provider(), s.from(), s.to())).toList();
             return new UpgradeResultDto(DtoConverter.toDto(commit), DtoConverter.toDto(next.state()), steps, plan.models());
         } catch (ConflictException conflict) {
-            final var retryReplay = replay(store, key, "upgrade", id, fingerprint, UpgradeReceiptPayload.class);
+            final var retryReplay = replay(store, key, ReceiptOperation.UPGRADE, id, fingerprint, UpgradeReceiptPayload.class);
             if (retryReplay.isPresent()) {
                 final var r = retryReplay.get();
                 final var steps = r.steps().stream().map(s -> new UpgradeStepDto(s.provider(), s.from(), s.to())).toList();

@@ -19,6 +19,7 @@ import org.mps.server.jbehave.ScenarioContext.HttpOutcome;
 import org.mps.server.jbehave.ScenarioContext.NodeRef;
 import org.mps.server.jbehave.ScenarioContext.UserSession;
 import org.mps.server.rest.dto.EditDto;
+import org.mps.server.rest.dto.EditKindDto;
 import org.mps.server.rest.dto.FeatureDto;
 import org.mps.server.rest.dto.NodeDetailsDto;
 
@@ -44,7 +45,7 @@ public final class BenchmarkSteps {
         final long wallStart = System.nanoTime();
         for (int i = 0; i < iterations; i++) {
             final long opStart = System.nanoTime();
-            final var edit = new EditDto("property")
+            final var edit = new EditDto(EditKindDto.PROPERTY)
                     .node(node.nodeId())
                     .feature(feature)
                     .value("bench-" + i);

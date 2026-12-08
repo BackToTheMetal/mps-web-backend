@@ -20,6 +20,7 @@ import org.mps.server.jbehave.ScenarioContext.UserSession;
 import org.mps.server.rest.dto.BatchRequestDto;
 import org.mps.server.rest.dto.ContainmentDto;
 import org.mps.server.rest.dto.EditDto;
+import org.mps.server.rest.dto.EditKindDto;
 import org.mps.server.rest.dto.FeatureDto;
 import org.mps.server.rest.dto.ImportsRequestDto;
 import org.mps.server.rest.dto.ModelEditDto;
@@ -157,7 +158,7 @@ public final class ModelAndEditSteps {
         final FeatureDto concept = context.resolveChildConcept(containment, conceptName);
         final String newId = context.nextNodeId();
         final var tree = new NodeDto(concept, List.of(), List.of(), List.of()).id(newId);
-        final var edit = new EditDto("add")
+        final var edit = new EditDto(EditKindDto.ADD)
                 .node(newId)
                 .parent(parent.nodeId())
                 .feature(containment.getRole())
@@ -175,7 +176,7 @@ public final class ModelAndEditSteps {
         final String modelId = context.resolveModelId(modelRef);
         final String newId = context.nextNodeId();
         final var tree = new NodeDto(concept, List.of(), List.of(), List.of()).id(newId);
-        final var edit = new EditDto("add")
+        final var edit = new EditDto(EditKindDto.ADD)
                 .node(newId)
                 .folder(folder)
                 .tree(tree);
@@ -223,7 +224,7 @@ public final class ModelAndEditSteps {
         final NodeDetailsDto details = context.nodeDetails(session.branch(), node.modelId(), node.nodeId());
         final var edits = propertiesTable.getRows().stream().map(row -> {
             final FeatureDto feature = context.resolvePropertyFeature(details, row.get("name"));
-            return new EditDto("property").node(node.nodeId()).feature(feature).value(row.get("value"));
+            return new EditDto(EditKindDto.PROPERTY).node(node.nodeId()).feature(feature).value(row.get("value"));
         }).toList();
         executeEdit(user, node.modelId(), edits, allowRebase, null);
     }
@@ -233,7 +234,7 @@ public final class ModelAndEditSteps {
         final NodeRef node = context.resolveNode(nodeAlias);
         final NodeDetailsDto details = context.nodeDetails(session.branch(), node.modelId(), node.nodeId());
         final FeatureDto feature = context.resolvePropertyFeature(details, propName);
-        final var edit = new EditDto("property")
+        final var edit = new EditDto(EditKindDto.PROPERTY)
                 .node(node.nodeId())
                 .feature(feature)
                 .value(value);
@@ -254,7 +255,7 @@ public final class ModelAndEditSteps {
             models.stream().filter(m -> target.modelId().equals(m.getId())).findFirst()
                     .ifPresent(m -> targetDto.model(m.getReference()));
         }
-        final var edit = new EditDto("reference")
+        final var edit = new EditDto(EditKindDto.REFERENCE)
                 .node(node.nodeId())
                 .feature(feature)
                 .target(targetDto);
@@ -268,7 +269,7 @@ public final class ModelAndEditSteps {
         final NodeRef parent = context.resolveNode(parentAlias);
         final NodeDetailsDto parentDetails = context.nodeDetails(session.branch(), parent.modelId(), parent.nodeId());
         final ContainmentDto containment = context.resolveContainment(parentDetails, roleName);
-        final var edit = new EditDto("move")
+        final var edit = new EditDto(EditKindDto.MOVE)
                 .node(node.nodeId())
                 .parent(parent.nodeId())
                 .feature(containment.getRole());
@@ -278,7 +279,7 @@ public final class ModelAndEditSteps {
     @When("user $user moves node $nodeAlias as root in folder \"$folder\"")
     public void moveAsRoot(String user, String nodeAlias, String folder) {
         final NodeRef node = context.resolveNode(nodeAlias);
-        final var edit = new EditDto("move").node(node.nodeId()).folder(folder);
+        final var edit = new EditDto(EditKindDto.MOVE).node(node.nodeId()).folder(folder);
         executeEdit(user, node.modelId(), List.of(edit), false, null);
     }
 
@@ -294,14 +295,14 @@ public final class ModelAndEditSteps {
 
     private void moveRootFolderInternal(String user, String rootAlias, String folder, boolean allowRebase) {
         final NodeRef root = context.resolveNode(rootAlias);
-        final var edit = new EditDto("folder").node(root.nodeId()).folder(folder);
+        final var edit = new EditDto(EditKindDto.FOLDER).node(root.nodeId()).folder(folder);
         executeEdit(user, root.modelId(), List.of(edit), allowRebase, null);
     }
 
     @When("user $user deletes node $nodeAlias")
     public void deleteNode(String user, String nodeAlias) {
         final NodeRef node = context.resolveNode(nodeAlias);
-        final var edit = new EditDto("remove").node(node.nodeId());
+        final var edit = new EditDto(EditKindDto.REMOVE).node(node.nodeId());
         executeEdit(user, node.modelId(), List.of(edit), false, null);
     }
 
@@ -314,18 +315,19 @@ public final class ModelAndEditSteps {
             final String modelId = row.containsKey("model") && !row.get("model").isBlank()
                     ? context.resolveModelId(row.get("model"))
                     : targetNode.modelId();
-            final String kind = row.get("kind");
+            final EditKindDto kind = EditKindDto.fromValue(row.get("kind"));
             final var edit = new EditDto(kind).node(targetNode.nodeId());
-            if ("folder".equals(kind)) {
-                edit.folder(row.get("value"));
-            } else if ("property".equals(kind)) {
-                final NodeDetailsDto details = context.nodeDetails(session.branch(), modelId, targetNode.nodeId());
-                edit.feature(context.resolvePropertyFeature(details, row.get("feature")));
-                edit.value(row.get("value"));
-            } else if ("remove".equals(kind)) {
-                // Only node ID required
-            } else {
-                throw new IllegalArgumentException("Unsupported batch table edit kind: " + kind);
+            switch (kind) {
+                case FOLDER -> edit.folder(row.get("value"));
+                case PROPERTY -> {
+                    final NodeDetailsDto details = context.nodeDetails(session.branch(), modelId, targetNode.nodeId());
+                    edit.feature(context.resolvePropertyFeature(details, row.get("feature")));
+                    edit.value(row.get("value"));
+                }
+                case REMOVE -> {
+                    // Only node ID required
+                }
+                default -> throw new IllegalArgumentException("Unsupported batch table edit kind: " + kind);
             }
             items.add(new ModelEditDto(modelId, edit));
         }
@@ -359,7 +361,7 @@ public final class ModelAndEditSteps {
         assertNotNull(previous, "No prior batch recorded for user " + user);
         final NodeRef node = context.resolveNode(nodeAlias);
         final var conflicted = new BatchRequestDto(previous.getId(), previous.getEpoch(), previous.getRevision(),
-                List.of(new EditDto("folder").node(node.nodeId()).folder(folder)))
+                List.of(new EditDto(EditKindDto.FOLDER).node(node.nodeId()).folder(folder)))
                 .head(previous.getHead())
                 .allowRebase(previous.getAllowRebase());
         context.postJson(context.branchPath(session.branch(), "/working-copy/models/" + ScenarioContext.enc(node.modelId()) + "/edits"),

@@ -10,6 +10,7 @@ import org.mps.server.model.AstRoot;
 import org.mps.server.model.BranchInfo;
 import org.mps.server.model.CommitInfo;
 import org.mps.server.model.EditCommand;
+import org.mps.server.model.EditKind;
 import org.mps.server.model.Feature;
 import org.mps.server.model.LanguageVersion;
 import org.mps.server.model.MergeField;
@@ -32,15 +33,20 @@ import org.mps.server.rest.dto.BranchDto;
 import org.mps.server.rest.dto.ChildDto;
 import org.mps.server.rest.dto.CommitDto;
 import org.mps.server.rest.dto.EditDto;
+import org.mps.server.rest.dto.EditKindDto;
 import org.mps.server.rest.dto.FeatureDto;
 import org.mps.server.rest.dto.FeedDto;
 import org.mps.server.rest.dto.LanguageVersionDto;
+import org.mps.server.rest.dto.MergeChangeKindDto;
 import org.mps.server.rest.dto.MergeConflictDto;
 import org.mps.server.rest.dto.MergeFieldDto;
+import org.mps.server.rest.dto.MergeFieldKindDto;
 import org.mps.server.rest.dto.MergeModelChangeDto;
 import org.mps.server.rest.dto.MergeNodeDto;
+import org.mps.server.rest.dto.MergeNodeKindDto;
 import org.mps.server.rest.dto.MergeReportDto;
 import org.mps.server.rest.dto.MergeRootChangeDto;
+import org.mps.server.rest.dto.MergeStatusDto;
 import org.mps.server.rest.dto.ModelEditDto;
 import org.mps.server.rest.dto.ModelInfoDto;
 import org.mps.server.rest.dto.NodeDto;
@@ -135,12 +141,14 @@ final class DtoConverter {
     }
 
     static EditDto toDto(EditCommand edit) {
-        return new EditDto(edit.kind()).node(edit.node()).parent(edit.parent()).feature(toDto(edit.feature())).before(edit.before()).value(edit.value())
-                .target(toDto(edit.target())).tree(edit.tree() == null ? null : toDto(edit.tree())).folder(edit.folder());
+        return new EditDto(EditKindDto.fromValue(edit.kind().wire())).node(edit.node()).parent(edit.parent()).feature(toDto(edit.feature()))
+                .before(edit.before()).value(edit.value()).target(toDto(edit.target()))
+                .tree(edit.tree() == null ? null : toDto(edit.tree())).folder(edit.folder());
     }
 
     static EditCommand fromDto(EditDto dto) {
-        return new EditCommand(dto.getKind(), dto.getNode(), dto.getParent(), fromDto(dto.getFeature()), dto.getBefore(), dto.getValue(), fromDto(dto.getTarget()),
+        return new EditCommand(dto.getKind() == null ? null : EditKind.fromWire(dto.getKind().getValue()), dto.getNode(), dto.getParent(),
+                fromDto(dto.getFeature()), dto.getBefore(), dto.getValue(), fromDto(dto.getTarget()),
                 fromDto(dto.getTree()), dto.getFolder());
     }
 
@@ -170,14 +178,24 @@ final class DtoConverter {
             return null;
         }
         final boolean multi = report.models() != null && report.models().size() > 1;
-        final var roots = report.roots().stream().map(r -> new MergeRootChangeDto(toDto(r.root())).kind(r.kind()).model(multi ? r.model() : r.model())).toList();
+        final var roots = report.roots().stream()
+                .map(r -> new MergeRootChangeDto(toDto(r.root()))
+                        .kind(r.kind() == null ? null : MergeChangeKindDto.fromValue(r.kind().wire()))
+                        .model(multi ? r.model() : r.model()))
+                .toList();
         final var conflicts = report.conflicts().stream().map(c -> new MergeConflictDto(c.message()).root(c.root()).node(c.node()).model(c.model())).toList();
-        final var models = report.models().stream().map(m -> new MergeModelChangeDto(m.model(), m.name(), m.kind())).toList();
-        return new MergeReportDto(report.status(), report.before(), report.after(), roots, conflicts).target(report.target()).models(models.isEmpty() ? null : models);
+        final var models = report.models().stream()
+                .map(m -> new MergeModelChangeDto(m.model(), m.name(), MergeChangeKindDto.fromValue(m.kind().wire())))
+                .toList();
+        return new MergeReportDto(MergeStatusDto.fromValue(report.status().wire()), report.before(), report.after(), roots, conflicts)
+                .target(report.target()).models(models.isEmpty() ? null : models);
     }
 
     static MergeNodeDto toDto(MergeNode node) {
-        final var fields = node.fields().stream().map(f -> new MergeFieldDto(f.kind(), f.name()).before(f.before()).target(f.target()).after(f.after())).toList();
-        return new MergeNodeDto(node.id(), node.label(), node.concept(), node.depth(), node.kind(), fields);
+        final var fields = node.fields().stream()
+                .map(f -> new MergeFieldDto(MergeFieldKindDto.fromValue(f.kind().wire()), f.name())
+                        .before(f.before()).target(f.target()).after(f.after()))
+                .toList();
+        return new MergeNodeDto(node.id(), node.label(), node.concept(), node.depth(), MergeNodeKindDto.fromValue(node.kind().wire()), fields);
     }
 }

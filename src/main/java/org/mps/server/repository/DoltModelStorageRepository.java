@@ -32,12 +32,15 @@ import org.mps.server.model.CommitInfo;
 import org.mps.server.model.ConflictException;
 import org.mps.server.model.Diagnostic;
 import org.mps.server.model.JsonCodec;
+import org.mps.server.model.ReceiptOperation;
 import org.mps.server.model.LanguageVersion;
 import org.mps.server.model.Manifest;
+import org.mps.server.model.MergeChangeKind;
 import org.mps.server.model.MergeConflict;
 import org.mps.server.model.MergeModelChange;
 import org.mps.server.model.MergeReport;
 import org.mps.server.model.MergeRootChange;
+import org.mps.server.model.MergeStatus;
 import org.mps.server.model.ModelInfo;
 import org.mps.server.model.NotFoundException;
 import org.mps.server.model.PageResult;
@@ -45,6 +48,7 @@ import org.mps.server.model.Permission;
 import org.mps.server.model.ProjectBatch;
 import org.mps.server.model.ProjectFeed;
 import org.mps.server.model.Receipt;
+import org.mps.server.model.ReceiptOperation;
 import org.mps.server.model.RepositoryInfo;
 import org.mps.server.model.RootKey;
 import org.mps.server.model.RootSummary;
@@ -91,14 +95,37 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
     }
 
     private record PendingIntent(
-            String operation,
+            ReceiptOperation operation,
             BranchCheckout nextCheckout,
             CommitInfo commit,
             Receipt receipt,
             ProjectBatch feed,
             RestoreWorking restoreWorking) {
-        PendingIntent(String operation, BranchCheckout nextCheckout, CommitInfo commit, Receipt receipt, ProjectBatch feed) {
+        PendingIntent(ReceiptOperation operation, BranchCheckout nextCheckout, CommitInfo commit, Receipt receipt, ProjectBatch feed) {
             this(operation, nextCheckout, commit, receipt, feed, null);
+        }
+    }
+
+    private enum DoltDiffType {
+        ADDED("added", MergeChangeKind.ADDED),
+        REMOVED("removed", MergeChangeKind.DELETED),
+        MODIFIED("modified", MergeChangeKind.MODIFIED);
+
+        private final String sqlValue;
+        private final MergeChangeKind mergeKind;
+
+        DoltDiffType(String sqlValue, MergeChangeKind mergeKind) {
+            this.sqlValue = sqlValue;
+            this.mergeKind = mergeKind;
+        }
+
+        static DoltDiffType fromSql(String value) {
+            for (final DoltDiffType type : values()) {
+                if (type.sqlValue.equals(value)) {
+                    return type;
+                }
+            }
+            return MODIFIED;
         }
     }
 
@@ -159,11 +186,11 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
             sessions.use(connection, DoltSessionManager.MAIN_BRANCH);
         }
         Receipt finalReceipt = intent.receipt();
-        if ("merge".equals(intent.operation()) && (finalReceipt.resultJson() == null || finalReceipt.resultJson().isEmpty())) {
+        if (intent.operation() == ReceiptOperation.MERGE && (finalReceipt.resultJson() == null || finalReceipt.resultJson().isEmpty())) {
             final NativeLogRow log = nativeCommit(connection, branchHash);
             final String parentHash = log.parents().isEmpty() ? branchHash : log.parents().getFirst();
             final String previousHead = taggedRevisionId(connection, key.repository(), parentHash);
-            final MergeReport report = buildReport(connection, "merged", previousHead, intent.commit().id(), null, parentHash, branchHash, List.of());
+            final MergeReport report = buildReport(connection, MergeStatus.MERGED, previousHead, intent.commit().id(), null, parentHash, branchHash, List.of());
             finalReceipt = new Receipt(finalReceipt.operation(), finalReceipt.id(), finalReceipt.fingerprint(),
                     JsonCodec.write(new MergedReceiptPayload(intent.commit(), intent.nextCheckout().state(), report)));
         }
@@ -468,10 +495,11 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
     }
 
     @Override
-    public Optional<Receipt> findReceipt(BranchKey key, String operation, String requestId) {
+    public Optional<Receipt> findReceipt(BranchKey key, ReceiptOperation operation, String requestId) {
         return sessions.connect(connection -> Optional.ofNullable(first(connection,
                 "SELECT operation, request_id, fingerprint, result_json FROM draft_receipt WHERE repo_id = ? AND branch_id = ? AND operation = ? AND request_id = ?",
-                row -> new Receipt(row.getString(1), row.getString(2), row.getString(3), row.getString(4)), key.repository(), key.branch(), operation, requestId)));
+                row -> new Receipt(ReceiptOperation.fromWire(row.getString(1)), row.getString(2), row.getString(3), row.getString(4)),
+                key.repository(), key.branch(), operation.wire(), requestId)));
     }
 
     @Override
@@ -618,7 +646,7 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
             checkNativeHead(connection, nativeName, expectedHeadHash);
 
             final RestoreWorking restore = partial == null ? null : RestoreWorking.from(partial.toWorking(), partial.restoreModelsChanged());
-            final var intent = new PendingIntent("commit", next, commit, receipt, feed, restore);
+            final var intent = new PendingIntent(ReceiptOperation.COMMIT, next, commit, receipt, feed, restore);
             saveIntent(connection, key, intent);
 
             sessions.use(connection, nativeName);
@@ -673,7 +701,7 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
             final String sourceHash = requireTag(connection, targetKey.repository(), sourceHeadCommitId).hash();
             final String baseHash = first(connection, "SELECT DOLT_MERGE_BASE(?, ?)", row -> row.getString(1), targetHash, sourceHash);
             if (sourceHash.equals(baseHash)) {
-                final var report = new MergeReport("already-merged", expectedTarget.state().head(), expectedTarget.state().head(), null, List.of(), List.of(), List.of());
+                final var report = new MergeReport(MergeStatus.ALREADY_MERGED, expectedTarget.state().head(), expectedTarget.state().head(), null, List.of(), List.of(), List.of());
                 return new MergeOutcome(true, false, requireRevisionInfo(connection, targetHash, expectedTarget.state().head()), expectedTarget, report, List.of());
             }
             final String baseId = baseHash == null ? null : taggedRevisionId(connection, targetKey.repository(), baseHash);
@@ -685,7 +713,7 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
             final var sourceModels = readModels(connection, sourceHash);
             final var languageConflicts = checkLanguageCompatibility(targetModels, sourceModels);
             if (!languageConflicts.isEmpty()) {
-                final var report = buildReport(connection, "conflicted", baseId, sourceHeadCommitId, expectedTarget.state().head(), baseHash, sourceHash, languageConflicts);
+                final var report = buildReport(connection, MergeStatus.CONFLICTED, baseId, sourceHeadCommitId, expectedTarget.state().head(), baseHash, sourceHash, languageConflicts);
                 return new MergeOutcome(false, true, null, null, report, List.of());
             }
 
@@ -701,7 +729,7 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
                     final var mergeConflicts = readDoltConflicts(connection);
                     execute(connection, "CALL DOLT_MERGE('--abort')");
                     sessions.use(connection, DoltSessionManager.MAIN_BRANCH);
-                    final var report = buildReport(connection, "conflicted", baseId, sourceHeadCommitId, expectedTarget.state().head(), baseHash, sourceHash, mergeConflicts);
+                    final var report = buildReport(connection, MergeStatus.CONFLICTED, baseId, sourceHeadCommitId, expectedTarget.state().head(), baseHash, sourceHash, mergeConflicts);
                     return new MergeOutcome(false, true, null, null, report, List.of());
                 }
 
@@ -718,7 +746,7 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
                     execute(connection, "CALL DOLT_MERGE('--abort')");
                     sessions.use(connection, DoltSessionManager.MAIN_BRANCH);
                     final var report = buildReport(
-                            connection, "conflicted", baseId, sourceHeadCommitId, expectedTarget.state().head(), baseHash, sourceHash, validated.conflicts());
+                            connection, MergeStatus.CONFLICTED, baseId, sourceHeadCommitId, expectedTarget.state().head(), baseHash, sourceHash, validated.conflicts());
                     return new MergeOutcome(false, true, null, null, report, validated.diagnostics());
                 }
 
@@ -732,7 +760,7 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
                 }
 
                 sessions.use(connection, DoltSessionManager.MAIN_BRANCH);
-                saveIntent(connection, targetKey, new PendingIntent("merge", nextTarget, mergeCommit, receipt, null));
+                saveIntent(connection, targetKey, new PendingIntent(ReceiptOperation.MERGE, nextTarget, mergeCommit, receipt, null));
                 sessions.use(connection, nativeTarget);
 
                 insertCommitMeta(connection, mergeCommit);
@@ -741,7 +769,7 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
                 tagRevision(connection, targetKey.repository(), mergeCommit, mergedHash);
 
                 sessions.use(connection, DoltSessionManager.MAIN_BRANCH);
-                final MergeReport report = buildReport(connection, "merged", expectedTarget.state().head(), mergeCommit.id(), null, targetHash, mergedHash, List.of());
+                final MergeReport report = buildReport(connection, MergeStatus.MERGED, expectedTarget.state().head(), mergeCommit.id(), null, targetHash, mergedHash, List.of());
                 final var finalReceipt = new Receipt(
                         receipt.operation(), receipt.id(), receipt.fingerprint(), JsonCodec.write(new MergedReceiptPayload(mergeCommit, nextTarget.state(), report)));
                 transaction(connection, tx -> {
@@ -773,7 +801,7 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
             final String nativeName = nativeBranch(key);
             checkNativeHead(connection, nativeName, expectedHeadHash);
 
-            saveIntent(connection, key, new PendingIntent("upgrade", next, upgradeCommit, receipt, null));
+            saveIntent(connection, key, new PendingIntent(ReceiptOperation.UPGRADE, next, upgradeCommit, receipt, null));
 
             sessions.use(connection, nativeName);
             try {
@@ -833,15 +861,15 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
         return conflicts;
     }
 
-    private MergeReport buildReport(Connection connection, String status, String beforeId, String afterId, String targetId, String beforeHash, String afterHash,
+    private MergeReport buildReport(Connection connection, MergeStatus status, String beforeId, String afterId, String targetId, String beforeHash, String afterHash,
             List<MergeConflict> conflicts) throws SQLException {
 
         final var modelDiffs = rows(connection, "SELECT diff_type, from_model_id, to_model_id, from_model_name, to_model_name FROM DOLT_DIFF(?, ?, 'repo_model')", row -> {
-                    final String type = row.getString(1);
-                    final String modelId = "removed".equals(type) ? row.getString(2) : row.getString(3);
-                    final String name = "removed".equals(type) ? row.getString(4) : row.getString(5);
-                    final String kind = "added".equals(type) ? "added" : "removed".equals(type) ? "deleted" : "modified";
-                    return new MergeModelChange(modelId, name, kind);
+                    final DoltDiffType diffType = DoltDiffType.fromSql(row.getString(1));
+                    final boolean deleted = diffType == DoltDiffType.REMOVED;
+                    final String modelId = deleted ? row.getString(2) : row.getString(3);
+                    final String name = deleted ? row.getString(4) : row.getString(5);
+                    return new MergeModelChange(modelId, name, diffType.mergeKind);
                 }, beforeHash, afterHash);
 
         final var rootDiffs = rows(connection,
@@ -851,15 +879,14 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
                         FROM DOLT_DIFF(?, ?, 'repo_root')
                         """,
                 row -> {
-                    final String type = row.getString(1);
-                    final boolean deleted = "removed".equals(type);
+                    final DoltDiffType diffType = DoltDiffType.fromSql(row.getString(1));
+                    final boolean deleted = diffType == DoltDiffType.REMOVED;
                     final String modelId = deleted ? row.getString(2) : row.getString(3);
                     final String rootId = deleted ? row.getString(4) : row.getString(5);
                     final String folder = deleted ? row.getString(6) : row.getString(7);
                     final String label = deleted ? row.getString(8) : row.getString(9);
                     final String concept = deleted ? row.getString(10) : row.getString(11);
-                    final String kind = "added".equals(type) ? "added" : deleted ? "deleted" : "modified";
-                    return new MergeRootChange(new RootSummary(rootId, folder, label, concept), kind, modelId);
+                    return new MergeRootChange(new RootSummary(rootId, folder, label, concept), diffType.mergeKind, modelId);
                 }, beforeHash, afterHash);
 
         final var orderedRoots = rootDiffs.stream().sorted(Comparator.comparing((MergeRootChange c) -> c.root().folder()).thenComparing(c -> c.root().label())
@@ -1185,13 +1212,13 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
                         REPLACE INTO draft_receipt (repo_id, branch_id, operation, request_id, sequence_no, fingerprint, result_json)
                         VALUES (?, ?, ?, ?, ?, ?, ?)
                         """,
-                key.repository(), key.branch(), receipt.operation(), receipt.id(), next.sequence(), receipt.fingerprint(), receipt.resultJson());
+                key.repository(), key.branch(), receipt.operation().wire(), receipt.id(), next.sequence(), receipt.fingerprint(), receipt.resultJson());
         final Long earliest = first(connection,
                 "SELECT sequence_no FROM draft_receipt WHERE repo_id = ? AND branch_id = ? AND operation = ? ORDER BY sequence_no DESC LIMIT 1 OFFSET " + (RETAINED_BATCHES - 1),
-                row -> row.getLong(1), key.repository(), key.branch(), receipt.operation());
+                row -> row.getLong(1), key.repository(), key.branch(), receipt.operation().wire());
         if (earliest != null) {
             update(connection, "DELETE FROM draft_receipt WHERE repo_id = ? AND branch_id = ? AND operation = ? AND sequence_no < ?",
-                    key.repository(), key.branch(), receipt.operation(), earliest);
+                    key.repository(), key.branch(), receipt.operation().wire(), earliest);
         }
     }
 

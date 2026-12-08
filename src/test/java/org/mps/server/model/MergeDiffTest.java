@@ -27,9 +27,9 @@ class MergeDiffTest {
         final var diff = MergeDiff.nodes("root", base, source, target, true);
         assertEquals(1, diff.size());
         final var rootDiff = diff.getFirst();
-        assertEquals("modified", rootDiff.kind());
+        assertEquals(MergeNodeKind.MODIFIED, rootDiff.kind());
         assertTrue(rootDiff.fields().stream().anyMatch(f -> "Folder".equals(f.name()) && "Old".equals(f.before()) && "New".equals(f.after())));
         assertTrue(rootDiff.fields().stream().anyMatch(f -> "name".equals(f.name()) && "Ours".equals(f.target()) && "Theirs".equals(f.after())));
-        assertTrue(rootDiff.fields().stream().anyMatch(f -> "Containment".equals(f.kind()) && f.name().endsWith("order")));
+        assertTrue(rootDiff.fields().stream().anyMatch(f -> f.kind() == MergeFieldKind.CONTAINMENT && f.name().endsWith("order")));
     }
 }

@@ -25,6 +25,7 @@ import org.jetbrains.mps.openapi.language.SType;
 import org.jetbrains.mps.openapi.model.SNode;
 import org.mps.server.model.AstNode;
 import org.mps.server.model.EditCommand;
+import org.mps.server.model.EditKind;
 import org.mps.server.model.Feature;
 import org.mps.server.model.InvalidInputException;
 import org.mps.server.model.ModelInfo;
@@ -50,7 +51,7 @@ public class NodeEditing {
     }
 
     public boolean rootLocal(SNode node, EditCommand edit) {
-        if ("folder".equals(edit.kind())) {
+        if (edit.kind() == EditKind.FOLDER) {
             return node.getParent() == null && ModelTree.hasDefaultPropertyAccess(node, PACKAGE);
         }
         final SProperty property = findProperty(node.getConcept(), edit.feature());
@@ -65,7 +66,7 @@ public class NodeEditing {
             throw new InvalidInputException("Each edit requires a kind.");
         }
         return switch (edit.kind()) {
-            case "instantiateTemplate" -> {
+            case INSTANTIATE_TEMPLATE -> {
                 final String providerId = edit.feature() != null && !edit.feature().id().isBlank() ? edit.feature().id()
                         : info.languages().keySet().stream().findFirst().orElse(null);
                 if (providerId == null || !info.languages().containsKey(providerId)) {
@@ -74,29 +75,28 @@ public class NodeEditing {
                 final AstNode tree = runtime.provider(providerId).template(model, edit.node(), requiredText(edit.value(), "Root name", 200));
                 yield EditCommand.add(null, null, null, tree, validFolder(edit.folder()));
             }
-            case "createChild" -> {
+            case CREATE_CHILD -> {
                 final var type = knownConcept(info, edit.tree() == null ? null : edit.tree().concept());
                 final var tree = new AstNode(id(model.createNode(type)), feature(type), List.of(), List.of(), List.of());
                 yield EditCommand.add(requiredText(edit.parent(), "Parent node", 400), edit.feature(), edit.before(), tree, null);
             }
-            case "createRoot" -> {
+            case CREATE_ROOT -> {
                 final var type = knownConcept(info, edit.tree() == null ? null : edit.tree().concept());
                 final var properties = edit.value() != null && type.getProperties().contains(NAME)
                         ? List.of(new PropertyValue(feature(NAME), requiredText(edit.value(), "Root name", 200))) : List.<PropertyValue>of();
                 final var tree = new AstNode(id(model.createNode(type)), feature(type), properties, List.of(), List.of());
                 yield EditCommand.add(null, null, null, tree, validFolder(edit.folder()));
             }
-            case "add" -> {
+            case ADD -> {
                 if (edit.tree() == null) {
                     throw new InvalidInputException("Add requires a subtree.");
                 }
                 yield EditCommand.add(edit.parent(), edit.feature(), edit.before(), edit.tree(), edit.parent() == null ? validFolder(edit.folder()) : null);
             }
-            case "folder" -> EditCommand.folder(edit.node(), validFolder(edit.folder()));
-            case "move" -> new EditCommand(edit.kind(), edit.node(), edit.parent(), edit.feature(), edit.before(), null, null, null,
+            case FOLDER -> EditCommand.folder(edit.node(), validFolder(edit.folder()));
+            case MOVE -> new EditCommand(edit.kind(), edit.node(), edit.parent(), edit.feature(), edit.before(), null, null, null,
                     edit.parent() == null && edit.folder() != null ? validFolder(edit.folder()) : null);
-            case "property", "reference", "remove" -> edit;
-            default -> throw new InvalidInputException("Unknown edit " + edit.kind());
+            case PROPERTY, REFERENCE, REMOVE -> edit;
         };
     }
 
@@ -104,9 +104,9 @@ public class NodeEditing {
      * Validates a normalized {@link EditCommand} against MPS concept, containment, property, and scope constraints.
      */
     public void validate(MemoryModel model, ModelInfo info, EditCommand edit) {
-        final SNode node = "add".equals(edit.kind()) ? null : ModelTree.require(model, edit.node());
+        final SNode node = edit.kind() == EditKind.ADD ? null : ModelTree.require(model, edit.node());
         switch (edit.kind()) {
-            case "add", "move" -> {
+            case ADD, MOVE -> {
                 final SNode parent = edit.parent() == null ? null : ModelTree.require(model, edit.parent());
                 final SConcept concept = node == null ? knownConcept(info, edit.tree().concept()) : node.getConcept();
                 if (parent == null) {
@@ -137,14 +137,14 @@ public class NodeEditing {
                     validateShape(info, edit.tree());
                 }
             }
-            case "property" -> {
+            case PROPERTY -> {
                 final SProperty property = findProperty(node.getConcept(), edit.feature());
                 if (node.getParent() == null && PACKAGE.equals(property)) {
                     throw new InvalidInputException("Use the folder edit for a root.");
                 }
                 validateValue(node, property, edit.value());
             }
-            case "reference" -> {
+            case REFERENCE -> {
                 final SReferenceLink feature = findReference(node.getConcept(), edit.feature());
                 if (edit.target() != null) {
                     final SNode target = resolve(model, edit.target());
@@ -153,14 +153,15 @@ public class NodeEditing {
                     }
                 }
             }
-            case "folder" -> {
+            case FOLDER -> {
                 if (node.getParent() != null) {
                     throw new InvalidInputException("Only roots can be moved to folders.");
                 }
             }
-            case "remove" -> {
+            case REMOVE -> {
             }
-            default -> throw new InvalidInputException("Unknown edit " + edit.kind());
+            case INSTANTIATE_TEMPLATE, CREATE_CHILD, CREATE_ROOT ->
+                    throw new InvalidInputException("Unknown edit " + edit.kind().wire());
         }
     }
 

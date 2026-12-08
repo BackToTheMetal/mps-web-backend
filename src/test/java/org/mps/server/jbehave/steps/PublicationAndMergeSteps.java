@@ -324,7 +324,7 @@ public final class PublicationAndMergeSteps {
     @Then("merge result status is \"$status\"")
     public void assertMergeStatus(String status) {
         final MergedDto merged = ScenarioContext.readJson(context.lastOutcome().body(), MergedDto.class);
-        assertEquals(status, merged.getReport().getStatus());
+        assertEquals(status, merged.getReport().getStatus().getValue());
     }
 
     @Then("merge conflicts include root $rootAlias")

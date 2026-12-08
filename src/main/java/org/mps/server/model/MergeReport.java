@@ -3,7 +3,7 @@ package org.mps.server.model;
 import java.util.List;
 
 public record MergeReport(
-        String status,
+        MergeStatus status,
         String before,
         String after,
         String target,

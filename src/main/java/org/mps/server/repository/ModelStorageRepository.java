@@ -23,6 +23,7 @@ import org.mps.server.model.PageResult;
 import org.mps.server.model.ProjectBatch;
 import org.mps.server.model.ProjectFeed;
 import org.mps.server.model.Receipt;
+import org.mps.server.model.ReceiptOperation;
 import org.mps.server.model.RepositoryInfo;
 import org.mps.server.model.RootKey;
 
@@ -92,7 +93,7 @@ public interface ModelStorageRepository {
 
     Manifest readWorkingManifest(BranchKey key);
 
-    Optional<Receipt> findReceipt(BranchKey key, String operation, String requestId);
+    Optional<Receipt> findReceipt(BranchKey key, ReceiptOperation operation, String requestId);
 
     ProjectFeed readChanges(BranchKey key, String epoch, long since);
 
