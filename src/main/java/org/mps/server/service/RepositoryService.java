@@ -17,6 +17,8 @@ public interface RepositoryService {
 
     List<RepositoryDto> listRepositories();
 
+    RepositoryDto createRepository(String name, String model);
+
     List<BranchDto> listBranches(String repo);
 
     BranchDto forkBranch(String repo, ForkRequestDto request);

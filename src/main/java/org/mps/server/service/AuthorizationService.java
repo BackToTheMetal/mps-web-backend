@@ -77,29 +77,20 @@ public class AuthorizationService {
         return Set.copyOf(allowed);
     }
 
-    /**
-     * Seeds an initial repository-level {@code ADMIN} ACL entry for the configured admin group
-     * when provisioning a repository that does not yet have any ACL rules.
-     */
-    public void seedBootstrapAdmin(String repoId) {
+    public void requireRepositoryCreation() {
+        if (enabled() && !currentPrincipal().groups().contains(principals.adminGroup())) {
+            throw new AccessDeniedException("Only server administrators may create repositories.");
+        }
+    }
+
+    AclEntry bootstrapAdmin(String repoId) {
         final String adminGroup = principals.adminGroup();
         if (adminGroup == null || adminGroup.isBlank()) {
-            return;
+            return null;
         }
-        if (store.listRepositoryAcls(repoId).isEmpty()) {
-            final String id = deterministicAclId(repoId, org.mps.server.model.AclSubjectType.GROUP.name(), adminGroup,
-                    AclScope.REPOSITORY.name(), null, null, null);
-            store.saveAcl(new AclEntry(
-                    id,
-                    repoId,
-                    org.mps.server.model.AclSubjectType.GROUP,
-                    adminGroup,
-                    AclScope.REPOSITORY,
-                    null,
-                    null,
-                    null,
-                    Permission.ADMIN));
-        }
+        final var subjectType = org.mps.server.model.AclSubjectType.GROUP;
+        final String id = deterministicAclId(repoId, subjectType.name(), adminGroup, AclScope.REPOSITORY.name(), null, null, null);
+        return new AclEntry(id, repoId, subjectType, adminGroup, AclScope.REPOSITORY, null, null, null, Permission.ADMIN);
     }
 
     public boolean canRead(String repoId, String modelId, String folder, String rootId) {

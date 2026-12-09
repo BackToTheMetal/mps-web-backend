@@ -291,11 +291,7 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
                                 + "AND scope_type = ? AND model_id <=> ? AND folder_prefix <=> ? AND root_id <=> ?",
                         entry.repoId(), entry.subjectType().name(), entry.subjectId(), entry.scopeType().name(),
                         entry.modelId(), entry.folderPrefix(), entry.rootId());
-                update(tx,
-                        "INSERT INTO catalog_acl (id, repo_id, subject_type, subject_id, scope_type, model_id, folder_prefix, root_id, permission) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        entry.id(), entry.repoId(), entry.subjectType().name(), entry.subjectId(), entry.scopeType().name(),
-                        entry.modelId(), entry.folderPrefix(), entry.rootId(), entry.permission().name());
+                insertAcl(tx, entry);
                 return null;
             });
             return null;
@@ -308,6 +304,12 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
             requireRepository(connection, repoId);
             return transaction(connection, tx -> update(tx, "DELETE FROM catalog_acl WHERE repo_id = ? AND id = ?", repoId, aclId) > 0);
         });
+    }
+
+    private static void insertAcl(Connection connection, AclEntry entry) throws SQLException {
+        update(connection, "INSERT INTO catalog_acl (id, repo_id, subject_type, subject_id, scope_type, model_id, folder_prefix, root_id, permission) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", entry.id(), entry.repoId(), entry.subjectType().name(), entry.subjectId(),
+                entry.scopeType().name(), entry.modelId(), entry.folderPrefix(), entry.rootId(), entry.permission().name());
     }
 
     private static AclEntry readAclRow(java.sql.ResultSet row) throws java.sql.SQLException {
@@ -520,8 +522,10 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
     }
 
     @Override
-    public void provisionRepository(RepositoryInfo repository, BranchCheckout initialBranch, CommitInfo initialCommit, BlockSnapshots.Encoded encoded) {
-        sessions.withBranchLock(initialBranch.key(), connection -> {
+    public void provisionRepository(RepositoryInfo repository, BranchCheckout initialBranch, CommitInfo initialCommit, BlockSnapshots.Encoded encoded,
+            AclEntry bootstrapAdmin) {
+        // The catalog compares repository names using its SQL collation, so serialize the lookup and publication together.
+        sessions.withBranchLock(new BranchKey("catalog", "repository-creation"), connection -> {
             if (first(connection, "SELECT id FROM catalog_repository WHERE name = ?", row -> row.getString(1), repository.name()) != null) {
                 throw new ConflictException("A repository with this name already exists.");
             }
@@ -545,6 +549,9 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
             transaction(connection, tx -> {
                 update(tx, "INSERT INTO catalog_repository (id, name, default_model_ref) VALUES (?, ?, ?)", repository.id(), repository.name(), repository.defaultModelRef());
                 insertBranchCatalog(tx, initialBranch);
+                if (bootstrapAdmin != null) {
+                    insertAcl(tx, bootstrapAdmin);
+                }
                 return null;
             });
             return null;
@@ -597,23 +604,32 @@ public class DoltModelStorageRepository implements ModelStorageRepository {
             requireRepository(connection, expected.key().repository());
             checkExpectedCheckout(connection, expected);
 
-            sessions.use(connection, nativeBranch(expected.key()));
-            try {
-                if (modelsChanged) {
-                    final var currentModels = readModels(connection, null).keySet();
-                    writeModels(connection, encoded.manifest().models(), currentModels);
-                }
-                writeEncodedRoots(connection, encoded);
-            } finally {
-                sessions.use(connection, DoltSessionManager.MAIN_BRANCH);
+            if (modelsChanged && !encoded.roots().isEmpty()) {
+                return transaction(connection, tx -> {
+                    writeDraft(tx, expected.key(), encoded, true);
+                    updateBranchCatalog(tx, next, receipt, feed);
+                    return null;
+                });
             }
-
-            transaction(connection, tx -> {
+            writeDraft(connection, expected.key(), encoded, modelsChanged);
+            return transaction(connection, tx -> {
                 updateBranchCatalog(tx, next, receipt, feed);
                 return null;
             });
-            return null;
         });
+    }
+
+    private void writeDraft(Connection connection, BranchKey key, BlockSnapshots.Encoded encoded, boolean modelsChanged) throws SQLException {
+        sessions.use(connection, nativeBranch(key));
+        try {
+            if (modelsChanged) {
+                final var currentModels = readModels(connection, null).keySet();
+                writeModels(connection, encoded.manifest().models(), currentModels);
+            }
+            writeEncodedRoots(connection, encoded);
+        } finally {
+            sessions.use(connection, DoltSessionManager.MAIN_BRANCH);
+        }
     }
 
     @Override

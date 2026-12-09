@@ -428,7 +428,7 @@ class PublicationServiceTest {
         @Override public Map<RootKey, AstRoot> readWorkingModelRoots(BranchKey key, String modelId) { throw new UnsupportedOperationException(); }
         @Override public Map<RootKey, AstRoot> readRevisionModelRoots(String repoId, String commitId, String modelId) { throw new UnsupportedOperationException(); }
         @Override public ProjectFeed readChanges(BranchKey key, String epoch, long since) { throw new UnsupportedOperationException(); }
-        @Override public void provisionRepository(RepositoryInfo r, BranchCheckout b, CommitInfo c, BlockSnapshots.Encoded e) { throw new UnsupportedOperationException(); }
+        @Override public void provisionRepository(RepositoryInfo r, BranchCheckout b, CommitInfo c, BlockSnapshots.Encoded e, org.mps.server.model.AclEntry bootstrapAdmin) { throw new UnsupportedOperationException(); }
         @Override public BranchInfo forkBranch(BranchCheckout initialBranch, String fromCommitId) { throw new UnsupportedOperationException(); }
         @Override public void deleteBranch(BranchCheckout expected) { throw new UnsupportedOperationException(); }
         @Override public void saveWorkingChanges(BranchCheckout e, BranchCheckout n, BlockSnapshots.Encoded enc, boolean m, Receipt r, ProjectBatch f) { throw new UnsupportedOperationException(); }

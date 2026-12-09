@@ -9,6 +9,7 @@ import org.mps.server.rest.dto.CommitRequestDto;
 import org.mps.server.rest.dto.DiscardRequestDto;
 import org.mps.server.rest.dto.FeedDto;
 import org.mps.server.rest.dto.ImportsRequestDto;
+import org.mps.server.rest.dto.ModelBatchRequestDto;
 import org.mps.server.rest.dto.ModelInfoDto;
 import org.mps.server.rest.dto.ModelSnapshotDto;
 import org.mps.server.rest.dto.NewModelRequestDto;
@@ -132,7 +133,7 @@ public class WorkingCopyController implements WorkingCopyApi {
     }
 
     @Override
-    public ResponseEntity<ProjectBatchDto> editWorkingCopyModel(String repo, String branch, String model, BatchRequestDto batchRequestDto) {
+    public ResponseEntity<ProjectBatchDto> editWorkingCopyModel(String repo, String branch, String model, ModelBatchRequestDto batchRequestDto) {
         return ResponseEntity.ok(workingCopies.editModel(repo, branch, model, batchRequestDto));
     }
 

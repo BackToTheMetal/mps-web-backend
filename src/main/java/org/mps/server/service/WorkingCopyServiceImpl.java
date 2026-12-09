@@ -4,6 +4,7 @@ import static org.mps.server.model.ValidationSupport.*;
 import static org.mps.server.mps.NodeCodec.*;
 import static org.mps.server.service.CheckoutSupport.*;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.annotation.PreDestroy;
 
 import java.util.ArrayList;
@@ -41,6 +42,7 @@ import org.mps.server.rest.dto.BatchRequestDto;
 import org.mps.server.rest.dto.BatchResultDto;
 import org.mps.server.rest.dto.DiscardRequestDto;
 import org.mps.server.rest.dto.ImportsRequestDto;
+import org.mps.server.rest.dto.ModelBatchRequestDto;
 import org.mps.server.rest.dto.NewModelRequestDto;
 import org.mps.server.rest.dto.ProjectBatchDto;
 import org.mps.server.rest.dto.ProjectEditsRequestDto;
@@ -59,7 +61,11 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
             String head,
             List<ModelEdit> edits,
             boolean allowRebase,
-            String singleModel) {
+            String singleModel,
+            @JsonInclude(JsonInclude.Include.NON_NULL) RequestedLanguage enableLanguage) {
+    }
+
+    private record RequestedLanguage(String provider, int version) {
     }
 
     private record Prepared(
@@ -107,19 +113,24 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
         final String defaultRef = store.requireRepository(repoId).defaultModelRef();
         final var edits = request.getEdits().stream().map(e -> new ModelEdit(defaultRef, DtoConverter.fromDto(e))).toList();
         final var command = new EditRequest(
-                request.getId(), request.getEpoch(), request.getRevision(), request.getHead(), edits, Boolean.TRUE.equals(request.getAllowRebase()), defaultRef);
+                request.getId(), request.getEpoch(), request.getRevision(), request.getHead(), edits, Boolean.TRUE.equals(request.getAllowRebase()), defaultRef, null);
         final ProjectBatch batch = accept(key, command);
         final String modelId = batch.changes().isEmpty() ? store.readWorkingManifest(key).requireModel(defaultRef).id() : batch.changes().getFirst().model();
         return DtoConverter.toLegacyBatchDto(batch, modelId);
     }
 
     @Override
-    public ProjectBatchDto editModel(String repo, String branch, String model, BatchRequestDto request) {
+    public ProjectBatchDto editModel(String repo, String branch, String model, ModelBatchRequestDto request) {
         final String repoId = uuid(repo, "repository ID");
         final var key = new BranchKey(repoId, branch);
         final var edits = request.getEdits().stream().map(e -> new ModelEdit(model, DtoConverter.fromDto(e))).toList();
+        final var enable = request.getEnableLanguage();
+        if (enable != null && (enable.getVersion() == null || enable.getVersion() < 0)) {
+            throw new InvalidInputException("A language release version of zero or greater is required.");
+        }
+        final var language = enable == null ? null : new RequestedLanguage(requiredText(enable.getProvider(), "Language provider", 200), enable.getVersion());
         final var command = new EditRequest(
-                request.getId(), request.getEpoch(), request.getRevision(), request.getHead(), edits, Boolean.TRUE.equals(request.getAllowRebase()), model);
+                request.getId(), request.getEpoch(), request.getRevision(), request.getHead(), edits, Boolean.TRUE.equals(request.getAllowRebase()), model, language);
         return DtoConverter.toDto(accept(key, command));
     }
 
@@ -129,11 +140,14 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
         final var key = new BranchKey(repoId, branch);
         final var edits = request.getEdits().stream().map(e -> new ModelEdit(e.getModel(), DtoConverter.fromDto(e.getEdit()))).toList();
         final var command = new EditRequest(
-                request.getId(), request.getEpoch(), request.getRevision(), request.getHead(), edits, Boolean.TRUE.equals(request.getAllowRebase()), null);
+                request.getId(), request.getEpoch(), request.getRevision(), request.getHead(), edits, Boolean.TRUE.equals(request.getAllowRebase()), null, null);
         return DtoConverter.toDto(accept(key, command));
     }
 
     private ProjectBatch accept(BranchKey key, EditRequest command) {
+        if (command.enableLanguage() != null) {
+            validateFirstRootEdit(command);
+        }
         final String id = uuid(command.id(), "batch ID");
         final String fingerprint = fingerprint(command);
         final Slot slot = slot(key);
@@ -156,7 +170,11 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
     private ProjectBatch acceptCurrent(BranchKey key, EditRequest command, String id, String fingerprint, Slot slot) {
         final var replayed = replay(store, key, ReceiptOperation.EDIT, id, fingerprint, ProjectBatch.class);
         if (replayed.isPresent()) {
-            return replayed.get();
+            final ProjectBatch batch = replayed.get();
+            if (command.enableLanguage() != null) {
+                authorizeFirstRoot(key.repository(), batch.models().getFirst().id(), command.edits().getFirst().edit());
+            }
+            return batch;
         }
         final BranchCheckout draft = store.requireCheckout(key);
         expectEpoch(draft, command.epoch());
@@ -176,13 +194,21 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
             });
         }
         try {
-            if (authorization.enabled()) {
+            if (authorization.enabled() && command.enableLanguage() == null) {
                 authorizeEdits(key.repository(), cached.workingManifest(), cached.revision(), command);
             }
-            final var prepared = runtime.write(() -> apply(cached.workingManifest(), cached.revision(), command));
+            final ModelInfo enabled = command.enableLanguage() == null ? null : firstRootLanguage(key.repository(), cached.workingManifest(), command);
+            final Manifest editingManifest = enabled == null ? cached.workingManifest() : replaceModel(cached.workingManifest(), enabled);
+            final var prepared = runtime.write(() -> {
+                if (enabled != null) {
+                    cached.revision().updateLanguages(enabled);
+                }
+                return apply(editingManifest, cached.revision(), command);
+            });
             final var priorPayloads = prepared.roots().isEmpty() ? Map.<RootKey, Map<String, String>>of() : store.readWorkingBlockPayloads(key, prepared.roots().keySet());
-            final var encoded = blocks.update(cached.workingManifest(), cached.workingManifest().models(), prepared.roots(), priorPayloads);
-            final var result = persist(draft, cached.headManifest(), encoded, false, prepared.accepted(), prepared.roots().keySet().stream().sorted().toList(), List.of(),
+            final var encoded = blocks.update(cached.workingManifest(), editingManifest.models(), prepared.roots(), priorPayloads);
+            final var result = persist(draft, cached.headManifest(), encoded, enabled != null, prepared.accepted(), prepared.roots().keySet().stream().sorted().toList(),
+                    enabled == null ? List.of() : List.of(enabled),
                     ReceiptOperation.EDIT, id, command.id(), fingerprint);
             slot.cached = new CachedDraft(result.checkout(), encoded.manifest(), cached.revision(), cached.headManifest());
             return result.batch();
@@ -190,6 +216,44 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
             invalidate(slot);
             throw failure;
         }
+    }
+
+    private static void validateFirstRootEdit(EditRequest command) {
+        if (command.edits().size() != 1 || command.allowRebase() || command.head() == null || command.head().isBlank()) {
+            throw new InvalidInputException("Enabling a language requires one root creation, the current head, and no rebasing.");
+        }
+        final EditCommand edit = command.edits().getFirst().edit();
+        if (edit.kind() != EditKind.ADD || edit.parent() != null || edit.feature() != null || edit.before() != null || edit.tree() == null
+                || edit.tree().concept() == null || edit.node() == null || !edit.node().equals(edit.tree().id())) {
+            throw new InvalidInputException("Enabling a language requires an add edit with the same node ID on the edit and its root tree.");
+        }
+    }
+
+    private void authorizeFirstRoot(String repoId, String modelId, EditCommand edit) {
+        final var acl = authorization.forRepository(repoId);
+        acl.requireModel(modelId, Permission.WRITE);
+        acl.requireRoot(modelId, validFolder(edit.folder()), edit.node(), Permission.WRITE);
+    }
+
+    private ModelInfo firstRootLanguage(String repoId, Manifest manifest, EditRequest command) {
+        final EditCommand edit = command.edits().getFirst().edit();
+        final ModelInfo info = manifest.requireModel(command.singleModel());
+        authorizeFirstRoot(repoId, info.id(), edit);
+        if (!info.languages().isEmpty() || !manifest.roots(info.id()).isEmpty()) {
+            throw new ConflictException("The model must be empty and have no languages before enabling a language on its first root.");
+        }
+        final RequestedLanguage language = command.enableLanguage();
+        checkVersions(manifest, Map.of(language.provider(), language.version()));
+        return runtime.read(() -> {
+            final var concept = concept(edit.tree().concept());
+            if (!concept.isValid() || !concept.isRootable()) {
+                throw new InvalidInputException("Choose a concept that can be used as a model root.");
+            }
+            final ModelInfo enabled = info.withLanguage(language.provider(), runtime.version(language.provider(), language.version()));
+            final var imports = new ArrayList<>(info.imports());
+            imports.addAll(runtime.defaultImports(enabled));
+            return enabled.withImports(imports);
+        });
     }
 
     private static boolean canRebase(BranchCheckout draft, EditRequest command) {
@@ -357,14 +421,18 @@ public class WorkingCopyServiceImpl implements WorkingCopyService {
     }
 
     private ProjectBatch saveModel(Slot slot, BranchCheckout draft, Manifest workingManifest, ModelInfo model, String resultId, String id, String fingerprint) {
-
-        final var models = new TreeMap<>(workingManifest.models());
-        final var prior = models.put(model.id(), model);
-        final var encoded = new BlockSnapshots.Encoded(new Manifest(models, workingManifest.roots()), Map.of());
+        final var prior = workingManifest.models().get(model.id());
+        final var encoded = new BlockSnapshots.Encoded(replaceModel(workingManifest, model), Map.of());
         final Manifest base = store.requireRevision(draft.key().repository(), draft.state().head()).manifest();
         final var result = persist(draft, base, encoded, true, List.of(), List.of(), model.equals(prior) ? List.of() : List.of(model), ReceiptOperation.MODEL, id, resultId, fingerprint);
         invalidate(slot);
         return result.batch();
+    }
+
+    private static Manifest replaceModel(Manifest manifest, ModelInfo model) {
+        final var models = new TreeMap<>(manifest.models());
+        models.put(model.id(), model);
+        return new Manifest(models, manifest.roots());
     }
 
     private static List<String> resolveImports(Manifest manifest, List<String> input) {

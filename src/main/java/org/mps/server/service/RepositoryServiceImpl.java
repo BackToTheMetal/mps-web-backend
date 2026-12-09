@@ -71,6 +71,14 @@ public class RepositoryServiceImpl implements RepositoryService {
     }
 
     @Override
+    public RepositoryDto createRepository(String repositoryName, String modelName) {
+        authorization.requireRepositoryCreation();
+        final String name = requiredText(repositoryName, "Repository name", 200);
+        final var result = provisionNew(name, modelName == null ? "example.main" : modelName, null, false);
+        return DtoConverter.toDto(result.repository());
+    }
+
+    @Override
     public List<BranchDto> listBranches(String repo) {
         final String repoId = uuid(repo, "repository ID");
         authorization.requireRepository(repoId, Permission.READ);
@@ -165,6 +173,15 @@ public class RepositoryServiceImpl implements RepositoryService {
         if (existing.isPresent()) {
             return existing.get();
         }
+        try {
+            final var result = provisionNew(name, modelName, languageProviderId, samples);
+            return new Provisioned(result.repository().id(), result.branch());
+        } catch (ConflictException conflict) {
+            return findProvisioned(name).orElseThrow(() -> conflict);
+        }
+    }
+
+    private Provisioning provisionNew(String name, String modelName, String languageProviderId, boolean samples) {
         final String qualifiedModel = qualifiedName(modelName, "Model name");
         final String repoId = UUID.randomUUID().toString();
         final var wanted = languageProviderId == null || languageProviderId.isBlank() ? Map.<String, Integer>of()
@@ -188,13 +205,11 @@ public class RepositoryServiceImpl implements RepositoryService {
         final var repository = new RepositoryInfo(repoId, name, model.reference());
         final CommitInfo commit = newCommit("Initialize " + name, roots.size(), List.of());
         final var mainBranch = clean(new BranchKey(repoId, "main"), "main", 0, commit.id());
-        try {
-            store.provisionRepository(repository, mainBranch, commit, encoded);
-        } catch (ConflictException conflict) {
-            return findProvisioned(name).orElseThrow(() -> conflict);
-        }
-        authorization.seedBootstrapAdmin(repoId);
-        return new Provisioned(repoId, DtoConverter.toDto(mainBranch.branchInfo()));
+        store.provisionRepository(repository, mainBranch, commit, encoded, authorization.bootstrapAdmin(repoId));
+        return new Provisioning(repository, DtoConverter.toDto(mainBranch.branchInfo()));
+    }
+
+    private record Provisioning(RepositoryInfo repository, BranchDto branch) {
     }
 
     private Optional<Provisioned> findProvisioned(String name) {

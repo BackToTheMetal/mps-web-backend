@@ -97,7 +97,8 @@ public interface ModelStorageRepository {
 
     ProjectFeed readChanges(BranchKey key, String epoch, long since);
 
-    void provisionRepository(RepositoryInfo repository, BranchCheckout initialBranch, CommitInfo initialCommit, BlockSnapshots.Encoded encoded);
+    void provisionRepository(RepositoryInfo repository, BranchCheckout initialBranch, CommitInfo initialCommit, BlockSnapshots.Encoded encoded,
+            AclEntry bootstrapAdmin);
 
     BranchInfo forkBranch(BranchCheckout initialBranch, String fromCommitId);
 

@@ -4,11 +4,13 @@ import java.util.List;
 
 import org.mps.server.rest.api.RepositoriesApi;
 import org.mps.server.rest.dto.BranchDto;
+import org.mps.server.rest.dto.CreateRepositoryRequestDto;
 import org.mps.server.rest.dto.DeleteBranchResponseDto;
 import org.mps.server.rest.dto.ForkRequestDto;
 import org.mps.server.rest.dto.MergeNodeDto;
 import org.mps.server.rest.dto.RepositoryDto;
 import org.mps.server.service.RepositoryService;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -23,6 +25,11 @@ public class RepositoryController implements RepositoriesApi {
     @Override
     public ResponseEntity<List<RepositoryDto>> listRepositories() {
         return ResponseEntity.ok(repositories.listRepositories());
+    }
+
+    @Override
+    public ResponseEntity<RepositoryDto> createRepository(CreateRepositoryRequestDto request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(repositories.createRepository(request.getName(), request.getModel()));
     }
 
     @Override
