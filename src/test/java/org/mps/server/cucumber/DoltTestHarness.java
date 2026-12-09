@@ -1,4 +1,4 @@
-package org.mps.server.jbehave;
+package org.mps.server.cucumber;
 
 import java.io.File;
 import java.io.IOException;
@@ -34,7 +34,7 @@ import org.mps.server.model.JsonCodec;
 import org.mps.server.mps.LanguageProvider;
 
 /**
- * Manages an isolated ephemeral Dolt database and backend server process for JBehave runs.
+ * Manages an isolated ephemeral Dolt database and backend server process for Cucumber runs.
  */
 public final class DoltTestHarness implements AutoCloseable {
     private static final Pattern SERVER_PORT = Pattern.compile("Tomcat started on port (\\d+)");
@@ -80,7 +80,7 @@ public final class DoltTestHarness implements AutoCloseable {
     public DoltTestHarness(Options options) throws Exception {
         this.options = Objects.requireNonNull(options, "options");
         if (options.doltUrl() == null || options.doltUrl().isBlank()) {
-            throw new IllegalStateException("Set MPS_TEST_DOLT_URL or pass --dolt-url to run integration stories against Dolt.");
+            throw new IllegalStateException("Set MPS_TEST_DOLT_URL or pass --dolt-url to run integration features against Dolt.");
         }
         Files.createDirectories(options.workDirectory());
         final PluginBundle bundle = resolvePluginBundle(options.pluginDirectory(), null, options.workDirectory().resolve("plugins-staged-default"));
@@ -107,7 +107,7 @@ public final class DoltTestHarness implements AutoCloseable {
         }
 
         final boolean withSamples = effectiveLanguageId != null && !effectiveLanguageId.isBlank();
-        final ProvisionedRepo provisioned = provisionRepository("JBehave Test Repo", null, effectiveLanguageId, withSamples, activePluginVersion);
+        final ProvisionedRepo provisioned = provisionRepository("Cucumber Test Repo", null, effectiveLanguageId, withSamples, activePluginVersion);
         this.repoId = provisioned.repoId();
         this.mainHead = provisioned.mainHead();
     }

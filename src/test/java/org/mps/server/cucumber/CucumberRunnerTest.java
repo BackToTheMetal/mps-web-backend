@@ -1,4 +1,4 @@
-package org.mps.server.jbehave;
+package org.mps.server.cucumber;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -12,40 +12,43 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
 /**
- * Unit tests for {@link JBehaveCliRunner} argument parsing and story discovery.
+ * Unit tests for {@link CucumberCliRunner} argument parsing and feature discovery.
  */
-class JBehaveRunnerTest {
+class CucumberRunnerTest {
 
     @Test
-    void parsesFlagsAndPositionalArgumentsForPluginAndStoriesDirectories(@TempDir Path temp) throws IOException {
+    void parsesFlagsAndPositionalArgumentsForPluginAndFeaturesDirectories(@TempDir Path temp) throws IOException {
         final Path plugins = Files.createDirectories(temp.resolve("plugin"));
-        final Path stories = Files.createDirectories(temp.resolve("stories"));
-        Files.writeString(stories.resolve("example.story"), "Scenario: Empty\n");
+        final Path features = Files.createDirectories(temp.resolve("features"));
+        Files.writeString(features.resolve("example.feature"), "Feature: Example\n  Scenario: Empty\n");
 
-        final var flagged = JBehaveCliRunner.parseArgs(new String[] {
+        final var flagged = CucumberCliRunner.parseArgs(new String[] {
                 "--plugin-dir", plugins.toString(),
-                "--stories-dir", stories.toString(),
+                "--features-dir", features.toString(),
                 "--dolt-url", "jdbc:mysql://127.0.0.1:3307/"
         });
         assertEquals(plugins, flagged.pluginDirectory());
-        assertEquals(stories, flagged.storiesDirectory());
+        assertEquals(features, flagged.featuresDirectory());
 
-        final var positional = JBehaveCliRunner.parseArgs(new String[] { plugins.toString(), stories.toString() });
+        final var positional = CucumberCliRunner.parseArgs(new String[] { plugins.toString(), features.toString() });
         assertEquals(plugins, positional.pluginDirectory());
-        assertEquals(stories, positional.storiesDirectory());
+        assertEquals(features, positional.featuresDirectory());
 
-        final List<String> discovered = JBehaveCliRunner.discoverStoryPaths(stories, null);
-        assertEquals(List.of("example.story"), discovered);
+        final List<String> discovered = CucumberCliRunner.discoverFeaturePaths(features, null);
+        assertEquals(List.of("example.feature"), discovered);
 
-        assertThrows(IllegalArgumentException.class, () -> JBehaveCliRunner.parseArgs(new String[] { plugins.toString() }));
+        assertThrows(IllegalArgumentException.class, () -> CucumberCliRunner.parseArgs(new String[] { plugins.toString() }));
     }
 
     @Test
-    void discoversAllBundledStories() throws IOException {
-        final Path storiesDir = Path.of("src/test/resources/stories");
-        final List<String> storyPaths = JBehaveCliRunner.discoverStoryPaths(storiesDir, null);
-        assertEquals(8, storyPaths.size());
-        assertTrue(storyPaths.contains("tutorial/07_language_upgrade_and_migration.story"));
+    void discoversAndBindsAllBundledFeatures(@TempDir Path reports) throws IOException {
+        final Path featuresDir = Path.of("src/test/resources/features");
+        final List<String> featurePaths = CucumberCliRunner.discoverFeaturePaths(featuresDir, null);
+        assertEquals(8, featurePaths.size());
+        assertTrue(featurePaths.contains("tutorial/07_language_upgrade_and_migration.feature"));
+        final int scenarios = CucumberCliRunner.runFeatures(featuresDir, featurePaths, reports,
+                () -> new ScenarioContext("http://127.0.0.1:1", "unused-repo", "unused-head"), true);
+        assertTrue(scenarios >= featurePaths.size());
     }
 
     @Test

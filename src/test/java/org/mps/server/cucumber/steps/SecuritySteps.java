@@ -1,16 +1,16 @@
-package org.mps.server.jbehave.steps;
+package org.mps.server.cucumber.steps;
 
 import java.util.Arrays;
 import java.util.List;
 
-import org.jbehave.core.annotations.Given;
-import org.jbehave.core.annotations.Then;
-import org.jbehave.core.annotations.When;
-import org.jbehave.core.model.ExamplesTable;
-import org.mps.server.jbehave.ScenarioContext;
-import org.mps.server.jbehave.ScenarioContext.HttpOutcome;
-import org.mps.server.jbehave.ScenarioContext.NodeRef;
-import org.mps.server.jbehave.TableAssertions;
+import io.cucumber.java.en.Given;
+import io.cucumber.java.en.Then;
+import io.cucumber.java.en.When;
+import io.cucumber.datatable.DataTable;
+import org.mps.server.cucumber.ScenarioContext;
+import org.mps.server.cucumber.ScenarioContext.HttpOutcome;
+import org.mps.server.cucumber.ScenarioContext.NodeRef;
+import org.mps.server.cucumber.TableAssertions;
 import org.mps.server.rest.dto.AclEntryDto;
 import org.mps.server.rest.dto.AclGrantRequestDto;
 import org.mps.server.rest.dto.AclScopeTypeDto;
@@ -20,7 +20,7 @@ import org.mps.server.rest.dto.PermissionLevelDto;
 import com.fasterxml.jackson.core.type.TypeReference;
 
 /**
- * JBehave steps for JWT sign-in, anonymous access, and hierarchical ACL management.
+ * Steps for JWT sign-in, anonymous access, and hierarchical ACL management.
  */
 public final class SecuritySteps {
     private final ScenarioContext context;
@@ -34,12 +34,12 @@ public final class SecuritySteps {
         context.setAnonymousClient();
     }
 
-    @Given("user $user signs in")
+    @Given("user {word} signs in")
     public void signInWithoutGroups(String user) {
         context.signIn(user, List.of());
     }
 
-    @Given(value = "user $user signs in with groups $groups", priority = 10)
+    @Given("user {word} signs in with groups {}")
     public void signInWithGroups(String user, String groups) {
         final List<String> parsed = Arrays.stream(groups.split(","))
                 .map(String::strip)
@@ -48,7 +48,7 @@ public final class SecuritySteps {
         context.signIn(user, parsed);
     }
 
-    @When("user $admin grants $permission on repository to user $targetUser")
+    @When("user {word} grants {word} on repository to user {word}")
     public void grantRepoUser(String admin, String permission, String targetUser) {
         grant(admin, new AclGrantRequestDto(
                 AclSubjectTypeDto.USER,
@@ -57,7 +57,7 @@ public final class SecuritySteps {
                 PermissionLevelDto.valueOf(permission.toUpperCase())));
     }
 
-    @When("user $admin grants $permission on repository to group $groupId")
+    @When("user {word} grants {word} on repository to group {word}")
     public void grantRepoGroup(String admin, String permission, String groupId) {
         grant(admin, new AclGrantRequestDto(
                 AclSubjectTypeDto.GROUP,
@@ -66,7 +66,7 @@ public final class SecuritySteps {
                 PermissionLevelDto.valueOf(permission.toUpperCase())));
     }
 
-    @When("user $admin grants $permission on model $modelRef to user $targetUser")
+    @When("user {word} grants {word} on model {word} to user {word}")
     public void grantModelUser(String admin, String permission, String modelRef, String targetUser) {
         final String modelId = context.resolveModelId(modelRef);
         grant(admin, new AclGrantRequestDto(
@@ -77,7 +77,7 @@ public final class SecuritySteps {
                 .modelId(modelId));
     }
 
-    @When("user $admin grants $permission on folder \"$folder\" in model $modelRef to user $targetUser")
+    @When("user {word} grants {word} on folder {string} in model {word} to user {word}")
     public void grantFolderUser(String admin, String permission, String folder, String modelRef, String targetUser) {
         final String modelId = context.resolveModelId(modelRef);
         grant(admin, new AclGrantRequestDto(
@@ -89,7 +89,7 @@ public final class SecuritySteps {
                 .folderPrefix(folder));
     }
 
-    @When("user $admin grants $permission on root $rootAlias in model $modelRef to user $targetUser")
+    @When("user {word} grants {word} on root {word} in model {word} to user {word}")
     public void grantRootUser(String admin, String permission, String rootAlias, String modelRef, String targetUser) {
         final String modelId = context.resolveModelId(modelRef);
         final NodeRef root = context.resolveNode(rootAlias);
@@ -102,15 +102,15 @@ public final class SecuritySteps {
                 .rootId(root.nodeId()));
     }
 
-    @When("user $admin revokes permission $aclAlias")
+    @When("user {word} revokes permission {word}")
     public void revokePermission(String admin, String aclAlias) {
         context.session(admin);
         final String aclId = context.resolveAclId(aclAlias);
         context.delete("/api/repositories/" + ScenarioContext.enc(context.currentRepoId()) + "/permissions/" + ScenarioContext.enc(aclId));
     }
 
-    @Then("permissions include: $expectedTable")
-    public void assertPermissionsInclude(ExamplesTable expectedTable) {
+    @Then("permissions include:")
+    public void assertPermissionsInclude(DataTable expectedTable) {
         final List<AclEntryDto> entries = context.getList(
                 "/api/repositories/" + ScenarioContext.enc(context.currentRepoId()) + "/permissions",
                 new TypeReference<>() {});

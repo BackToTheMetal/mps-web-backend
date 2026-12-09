@@ -227,7 +227,7 @@
       <h1>MPS Web Backend — Authentication &amp; Authorization Design</h1>
       <p class="subtitle">
         Recommended Spring Security + Dolt-backed RBAC architecture for <code>mps-web-backend</code>,
-        respecting existing ArchUnit layer boundaries and supporting both browser editors and REST/JBehave clients.
+        respecting existing ArchUnit layer boundaries and supporting both browser editors and REST clients, including the Cucumber suite.
       </p>
       <div class="badges">
         <span class="badge">Spring Boot 3.5 / Java 21</span>
@@ -281,7 +281,7 @@
           <h3>Recommended: Stateless OAuth2 / OIDC JWT</h3>
           <p>Add <code>spring-boot-starter-oauth2-resource-server</code> so any IdP (Keycloak, Entra ID, Auth0, Google) issues signed JWTs.</p>
           <ul>
-            <li>Works for both browser editors (<code>editorWebHome</code>) and automated clients / JBehave stories.</li>
+            <li>Works for both browser editors (<code>editorWebHome</code>) and automated clients, including Cucumber scenarios.</li>
             <li>Zero server-side session state &mdash; scales horizontally across multiple instances.</li>
             <li>Expose <code>GET /api/health</code> and static UI assets (<code>/index.html</code>, <code>/editor.*</code>) as <code>permitAll()</code>; require authentication for <code>/api/**</code>.</li>
           </ul>
@@ -459,7 +459,7 @@ SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
     </section>
 
     <section>
-      <h2>5. OpenAPI, Config &amp; JBehave Test Wiring</h2>
+      <h2>5. OpenAPI, Config &amp; Cucumber Test Wiring</h2>
       <div class="grid">
         <div class="card">
           <h3>1. OpenAPI (<code>openapi.yml</code>)</h3>
@@ -470,8 +470,8 @@ SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
           <p>Configure Spring Security <code>AuthenticationEntryPoint</code> (<code>401</code>) and <code>AccessDeniedHandler</code> (<code>403</code>) to return your standard JSON error envelope via <code>GlobalExceptionHandler</code>.</p>
         </div>
         <div class="card">
-          <h3>3. JBehave &amp; Local Dev</h3>
-          <p>Allow <code>mps.server.security.mode=oidc|dev-token|disabled</code> and pass a bearer token per <code>UserSession</code> in <code>ScenarioContext</code> (e.g., <code>#alice</code> &rarr; <code>editor</code> JWT, <code>#viewer</code> &rarr; <code>viewer</code> JWT) to test <code>401</code>/<code>403</code> in stories.</p>
+          <h3>3. Cucumber &amp; Local Dev</h3>
+          <p>Allow <code>mps.server.security.mode=oidc|dev-token|disabled</code> and pass a bearer token per <code>UserSession</code> in <code>ScenarioContext</code> (e.g., <code>#alice</code> &rarr; <code>editor</code> JWT, <code>#viewer</code> &rarr; <code>viewer</code> JWT) to test <code>401</code>/<code>403</code> in scenarios.</p>
         </div>
       </div>
     </section>

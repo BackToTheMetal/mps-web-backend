@@ -1,4 +1,4 @@
-package org.mps.server.jbehave.steps;
+package org.mps.server.cucumber.steps;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -10,13 +10,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.jbehave.core.annotations.Given;
-import org.jbehave.core.annotations.When;
-import org.jbehave.core.model.ExamplesTable;
-import org.mps.server.jbehave.ScenarioContext;
-import org.mps.server.jbehave.ScenarioContext.HttpOutcome;
-import org.mps.server.jbehave.ScenarioContext.NodeRef;
-import org.mps.server.jbehave.ScenarioContext.UserSession;
+import io.cucumber.datatable.DataTable;
+import io.cucumber.java.ParameterType;
+import io.cucumber.java.en.Given;
+import io.cucumber.java.en.When;
+import org.mps.server.cucumber.ScenarioContext;
+import org.mps.server.cucumber.ScenarioContext.HttpOutcome;
+import org.mps.server.cucumber.ScenarioContext.NodeRef;
+import org.mps.server.cucumber.ScenarioContext.UserSession;
+import org.mps.server.cucumber.TableAssertions;
 import org.mps.server.rest.dto.BatchRequestDto;
 import org.mps.server.rest.dto.ContainmentDto;
 import org.mps.server.rest.dto.EditDto;
@@ -35,7 +37,7 @@ import org.mps.server.rest.dto.ProjectSnapshotDto;
 import org.mps.server.rest.dto.TargetDto;
 
 /**
- * JBehave steps for working-copy model inspection, model creation/imports, and dynamic AST editing.
+ * Steps for working-copy model inspection, model creation and imports, and dynamic AST editing.
  */
 public final class ModelAndEditSteps {
     private final ScenarioContext context;
@@ -44,7 +46,12 @@ public final class ModelAndEditSteps {
         this.context = context;
     }
 
-    @Given("user $user inspects working copy snapshot")
+    @ParameterType("(?i:true|false)")
+    public boolean booleanValue(String value) {
+        return Boolean.parseBoolean(value);
+    }
+
+    @Given("user {word} inspects working copy snapshot")
     public void inspectSnapshot(String user) {
         final String branch = context.currentBranch();
         final ProjectSnapshotDto snapshot = context.getJson(context.branchPath(branch, "/working-copy/repository-snapshot"),
@@ -58,7 +65,7 @@ public final class ModelAndEditSteps {
         }
     }
 
-    @Given("root $rootAlias is the $index-th root in model $modelRef")
+    @Given("root {word} is the {int}-th root in model {word}")
     public void captureNthRoot(String rootAlias, int oneBasedIndex, String modelRef) {
         final String modelId = context.resolveModelId(modelRef);
         final ModelSnapshotDto snapshot = context.getJson(context.branchPath(context.currentBranch(), "/working-copy/models/" + ScenarioContext.enc(modelId)),
@@ -69,36 +76,40 @@ public final class ModelAndEditSteps {
         context.registerNodeAlias(rootAlias, modelId, snapshot.getRoots().get(zeroBased).getTree().getId());
     }
 
-    @Given("root $rootAlias is added to model $modelRef")
+    @Given("root {word} is added to model {word}")
     public void addDefaultRootGiven(String rootAlias, String modelRef) {
-        final FeatureDto concept = context.resolveDefaultRootConcept();
-        addRootByConcept(context.activeUser(), concept, modelRef, "", rootAlias);
+        final String user = context.activeUser();
+        final UserSession session = context.requireSession(user);
+        final ModelInfoDto model = context.workingModel(session.branch(), modelRef);
+        final FeatureDto concept = context.resolveDefaultRootConcept(model);
+        addRootByConcept(user, concept, model.getId(), "", rootAlias);
+        ScenarioContext.assertStatus(200, context.lastOutcome());
     }
 
-    @Given(value = "root $rootAlias of concept $conceptName is added to model $modelRef", priority = 10)
+    @Given("root {word} of concept {word} is added to model {word}")
     public void addConceptRootGiven(String rootAlias, String conceptName, String modelRef) {
         addRoot(context.activeUser(), conceptName, modelRef, "", rootAlias);
     }
 
-    @Given("child $nodeAlias of concept $conceptName is added in role $roleName under $parentAlias")
+    @Given("child {word} of concept {word} is added in role {word} under {word}")
     public void addChildGiven(String nodeAlias, String conceptName, String roleName, String parentAlias) {
         addChild(context.activeUser(), conceptName, roleName, parentAlias, null, nodeAlias);
     }
 
-    @When("user $user creates model $modelName in module $moduleName")
+    @When("user {word} creates model {word} in module {word}")
     public void createModel(String user, String modelName, String moduleName) {
         createModelWithAliasAndLanguages(user, modelName, moduleName, modelName, Map.of());
     }
 
-    @When(value = "user $user creates model $modelName in module $moduleName as $modelAlias", priority = 10)
+    @When("user {word} creates model {word} in module {word} as {word}")
     public void createModelWithAlias(String user, String modelName, String moduleName, String modelAlias) {
         createModelWithAliasAndLanguages(user, modelName, moduleName, modelAlias, Map.of());
     }
 
-    @When(value = "user $user creates model $modelName in module $moduleName with languages: $languagesTable", priority = 10)
-    public void createModelWithLanguages(String user, String modelName, String moduleName, ExamplesTable languagesTable) {
+    @When("user {word} creates model {word} in module {word} with languages:")
+    public void createModelWithLanguages(String user, String modelName, String moduleName, DataTable languagesTable) {
         final var langs = new LinkedHashMap<String, Integer>();
-        for (final Map<String, String> row : languagesTable.getRows()) {
+        for (final Map<String, String> row : TableAssertions.rows(languagesTable)) {
             langs.put(row.get("provider"), Integer.parseInt(row.get("version")));
         }
         createModelWithAliasAndLanguages(user, modelName, moduleName, modelName, langs);
@@ -121,11 +132,11 @@ public final class ModelAndEditSteps {
         }
     }
 
-    @When("user $user sets imports on model $modelRef to: $importsTable")
-    public void setImports(String user, String modelRef, ExamplesTable importsTable) {
+    @When("user {word} sets imports on model {word} to:")
+    public void setImports(String user, String modelRef, DataTable importsTable) {
         final UserSession session = context.requireSession(user);
         final String modelId = context.resolveModelId(modelRef);
-        final List<String> imports = importsTable.getRows().stream()
+        final List<String> imports = TableAssertions.rows(importsTable).stream()
                 .map(row -> context.resolveModelId(row.get("model")))
                 .toList();
         final var request = new ImportsRequestDto(UUID.randomUUID().toString(), session.epoch(), session.revision(), session.head(), imports);
@@ -137,7 +148,7 @@ public final class ModelAndEditSteps {
         }
     }
 
-    @When("user $user resolves target choices for node $nodeAlias reference $refName matching \"$query\"")
+    @When("user {word} resolves target choices for node {word} reference {word} matching {string}")
     public void resolveTargetChoices(String user, String nodeAlias, String refName, String query) {
         final NodeRef node = context.resolveNode(nodeAlias);
         final String branch = context.requireSession(user).branch();
@@ -148,7 +159,7 @@ public final class ModelAndEditSteps {
                 + "&q=" + ScenarioContext.enc(query)));
     }
 
-    @When("user $user adds child concept $conceptName in role $roleName under node $parentAlias in model $modelRef as $nodeAlias")
+    @When("user {word} adds child concept {word} in role {word} under node {word} in model {word} as {word}")
     public void addChild(String user, String conceptName, String roleName, String parentAlias, String modelRef, String nodeAlias) {
         final UserSession session = context.requireSession(user);
         final NodeRef parent = context.resolveNode(parentAlias);
@@ -166,14 +177,13 @@ public final class ModelAndEditSteps {
         executeEdit(user, modelId, List.of(edit), false, () -> context.registerNodeAlias(nodeAlias, modelId, newId));
     }
 
-    @When("user $user adds root concept $conceptName in model $modelRef in folder \"$folder\" as $rootAlias")
+    @When("user {word} adds root concept {word} in model {word} in folder {string} as {word}")
     public void addRoot(String user, String conceptName, String modelRef, String folder, String rootAlias) {
         final FeatureDto concept = context.resolveRootConcept(conceptName);
-        addRootByConcept(user, concept, modelRef, folder, rootAlias);
+        addRootByConcept(user, concept, context.resolveModelId(modelRef), folder, rootAlias);
     }
 
-    private void addRootByConcept(String user, FeatureDto concept, String modelRef, String folder, String rootAlias) {
-        final String modelId = context.resolveModelId(modelRef);
+    private void addRootByConcept(String user, FeatureDto concept, String modelId, String folder, String rootAlias) {
         final String newId = context.nextNodeId();
         final var tree = new NodeDto(concept, List.of(), List.of(), List.of()).id(newId);
         final var edit = new EditDto(EditKindDto.ADD)
@@ -183,14 +193,14 @@ public final class ModelAndEditSteps {
         executeEdit(user, modelId, List.of(edit), false, () -> context.registerNodeAlias(rootAlias, modelId, newId));
     }
 
-    @When("user $user lists root nodes in model $modelRef")
+    @When("user {word} lists root nodes in model {word}")
     public void listRootNodes(String user, String modelRef) {
         final String branch = context.requireSession(user).branch();
         final String modelId = context.resolveModelId(modelRef);
         context.get(context.branchPath(branch, "/working-copy/models/" + ScenarioContext.enc(modelId) + "/roots?offset=0&limit=250"));
     }
 
-    @When("user $user lists properties of node $nodeAlias")
+    @When("user {word} lists properties of node {word}")
     public void listProperties(String user, String nodeAlias) {
         final String branch = context.requireSession(user).branch();
         final NodeRef node = context.resolveNode(nodeAlias);
@@ -198,31 +208,31 @@ public final class ModelAndEditSteps {
                 + "/nodes/" + ScenarioContext.enc(node.nodeId())));
     }
 
-    @When("user $user sets property $propName on node $nodeAlias to \"$value\"")
+    @When("user {word} sets property {word} on node {word} to {string}")
     public void setProperty(String user, String propName, String nodeAlias, String value) {
         setPropertyInternal(user, propName, nodeAlias, value, false);
     }
 
-    @When(value = "user $user sets property $propName on node $nodeAlias to \"$value\" with rebase", priority = 10)
+    @When("user {word} sets property {word} on node {word} to {string} with rebase")
     public void setPropertyWithRebase(String user, String propName, String nodeAlias, String value) {
         setPropertyInternal(user, propName, nodeAlias, value, true);
     }
 
-    @When("user $user sets properties on node $nodeAlias: $propertiesTable")
-    public void setProperties(String user, String nodeAlias, ExamplesTable propertiesTable) {
+    @When("user {word} sets properties on node {word}:")
+    public void setProperties(String user, String nodeAlias, DataTable propertiesTable) {
         setPropertiesInternal(user, nodeAlias, propertiesTable, false);
     }
 
-    @When(value = "user $user sets properties on node $nodeAlias with rebase: $propertiesTable", priority = 10)
-    public void setPropertiesWithRebase(String user, String nodeAlias, ExamplesTable propertiesTable) {
+    @When("user {word} sets properties on node {word} with rebase:")
+    public void setPropertiesWithRebase(String user, String nodeAlias, DataTable propertiesTable) {
         setPropertiesInternal(user, nodeAlias, propertiesTable, true);
     }
 
-    private void setPropertiesInternal(String user, String nodeAlias, ExamplesTable propertiesTable, boolean allowRebase) {
+    private void setPropertiesInternal(String user, String nodeAlias, DataTable propertiesTable, boolean allowRebase) {
         final UserSession session = context.requireSession(user);
         final NodeRef node = context.resolveNode(nodeAlias);
         final NodeDetailsDto details = context.nodeDetails(session.branch(), node.modelId(), node.nodeId());
-        final var edits = propertiesTable.getRows().stream().map(row -> {
+        final var edits = TableAssertions.rows(propertiesTable).stream().map(row -> {
             final FeatureDto feature = context.resolvePropertyFeature(details, row.get("name"));
             return new EditDto(EditKindDto.PROPERTY).node(node.nodeId()).feature(feature).value(row.get("value"));
         }).toList();
@@ -241,7 +251,7 @@ public final class ModelAndEditSteps {
         executeEdit(user, node.modelId(), List.of(edit), allowRebase, null);
     }
 
-    @When("user $user sets reference $refName on node $nodeAlias to $targetAlias")
+    @When("user {word} sets reference {word} on node {word} to {word}")
     public void setReference(String user, String refName, String nodeAlias, String targetAlias) {
         final UserSession session = context.requireSession(user);
         final NodeRef node = context.resolveNode(nodeAlias);
@@ -262,7 +272,7 @@ public final class ModelAndEditSteps {
         executeEdit(user, node.modelId(), List.of(edit), false, null);
     }
 
-    @When("user $user moves node $nodeAlias under parent $parentAlias in role $roleName")
+    @When("user {word} moves node {word} under parent {word} in role {word}")
     public void moveUnderParent(String user, String nodeAlias, String parentAlias, String roleName) {
         final UserSession session = context.requireSession(user);
         final NodeRef node = context.resolveNode(nodeAlias);
@@ -276,19 +286,19 @@ public final class ModelAndEditSteps {
         executeEdit(user, node.modelId(), List.of(edit), false, null);
     }
 
-    @When("user $user moves node $nodeAlias as root in folder \"$folder\"")
+    @When("user {word} moves node {word} as root in folder {string}")
     public void moveAsRoot(String user, String nodeAlias, String folder) {
         final NodeRef node = context.resolveNode(nodeAlias);
         final var edit = new EditDto(EditKindDto.MOVE).node(node.nodeId()).folder(folder);
         executeEdit(user, node.modelId(), List.of(edit), false, null);
     }
 
-    @When("user $user moves root $rootAlias to folder \"$folder\"")
+    @When("user {word} moves root {word} to folder {string}")
     public void moveRootFolder(String user, String rootAlias, String folder) {
         moveRootFolderInternal(user, rootAlias, folder, false);
     }
 
-    @When(value = "user $user moves root $rootAlias to folder \"$folder\" with rebase", priority = 10)
+    @When("user {word} moves root {word} to folder {string} with rebase")
     public void moveRootFolderWithRebase(String user, String rootAlias, String folder) {
         moveRootFolderInternal(user, rootAlias, folder, true);
     }
@@ -299,18 +309,18 @@ public final class ModelAndEditSteps {
         executeEdit(user, root.modelId(), List.of(edit), allowRebase, null);
     }
 
-    @When("user $user deletes node $nodeAlias")
+    @When("user {word} deletes node {word}")
     public void deleteNode(String user, String nodeAlias) {
         final NodeRef node = context.resolveNode(nodeAlias);
         final var edit = new EditDto(EditKindDto.REMOVE).node(node.nodeId());
         executeEdit(user, node.modelId(), List.of(edit), false, null);
     }
 
-    @When("user $user submits batch of edits with allowRebase=$rebase: $editTable")
-    public void submitBatch(String user, boolean allowRebase, ExamplesTable editTable) {
+    @When("user {word} submits batch of edits with allowRebase={booleanValue}:")
+    public void submitBatch(String user, boolean allowRebase, DataTable editTable) {
         final UserSession session = context.requireSession(user);
         final var items = new ArrayList<ModelEditDto>();
-        for (final Map<String, String> row : editTable.getRows()) {
+        for (final Map<String, String> row : TableAssertions.rows(editTable)) {
             final NodeRef targetNode = context.resolveNode(row.get("node"));
             final String modelId = row.containsKey("model") && !row.get("model").isBlank()
                     ? context.resolveModelId(row.get("model"))
@@ -341,7 +351,7 @@ public final class ModelAndEditSteps {
         }
     }
 
-    @When("user $user retries the last batch with the same batch ID")
+    @When("user {word} retries the last batch with the same batch ID")
     public void retryLastBatch(String user) {
         final UserSession session = context.requireSession(user);
         assertNotNull(session.lastBatchRequest(), "No prior batch recorded for user " + user);
@@ -354,7 +364,7 @@ public final class ModelAndEditSteps {
         }
     }
 
-    @When("user $user reuses the last batch ID with a different folder \"$folder\" on node $nodeAlias")
+    @When("user {word} reuses the last batch ID with a different folder {string} on node {word}")
     public void reuseBatchIdWithDifferentPayload(String user, String folder, String nodeAlias) {
         final UserSession session = context.requireSession(user);
         final BatchRequestDto previous = session.lastBatchRequest();

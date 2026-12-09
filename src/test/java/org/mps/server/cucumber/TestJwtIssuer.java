@@ -1,4 +1,4 @@
-package org.mps.server.jbehave;
+package org.mps.server.cucumber;
 
 import com.sun.net.httpserver.HttpServer;
 
@@ -19,10 +19,10 @@ import java.util.concurrent.Executors;
 import org.mps.server.model.JsonCodec;
 
 /**
- * Ephemeral RSA-256 JWT issuer and local JWKS endpoint for real Spring Security verification in JBehave ITs.
+ * Ephemeral RSA-256 JWT issuer and local JWKS endpoint for real Spring Security verification in Cucumber ITs.
  */
 public final class TestJwtIssuer implements AutoCloseable {
-    private static final String KEY_ID = "jbehave-test-key";
+    private static final String KEY_ID = "cucumber-test-key";
     private static final Base64.Encoder B64_URL = Base64.getUrlEncoder().withoutPadding();
 
     private final KeyPair keyPair;

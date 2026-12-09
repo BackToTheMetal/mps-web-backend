@@ -1,4 +1,4 @@
-package org.mps.server.jbehave.steps;
+package org.mps.server.cucumber.steps;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -9,14 +9,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.jbehave.core.annotations.Then;
-import org.jbehave.core.annotations.When;
-import org.jbehave.core.model.ExamplesTable;
-import org.mps.server.jbehave.ScenarioContext;
-import org.mps.server.jbehave.ScenarioContext.HttpOutcome;
-import org.mps.server.jbehave.ScenarioContext.NodeRef;
-import org.mps.server.jbehave.ScenarioContext.UserSession;
-import org.mps.server.jbehave.TableAssertions;
+import io.cucumber.datatable.DataTable;
+import io.cucumber.java.ParameterType;
+import io.cucumber.java.en.Then;
+import io.cucumber.java.en.When;
+import org.mps.server.cucumber.ScenarioContext;
+import org.mps.server.cucumber.ScenarioContext.HttpOutcome;
+import org.mps.server.cucumber.ScenarioContext.NodeRef;
+import org.mps.server.cucumber.ScenarioContext.UserSession;
+import org.mps.server.cucumber.TableAssertions;
 import org.mps.server.rest.dto.CommitDto;
 import org.mps.server.rest.dto.CommitRequestDto;
 import org.mps.server.rest.dto.DiscardRequestDto;
@@ -35,7 +36,7 @@ import org.mps.server.rest.dto.UpgradeResultDto;
 import org.mps.server.rest.dto.UpgradeStepDto;
 
 /**
- * JBehave steps for full and selective commits, discard, change feeds, merging, and language upgrades.
+ * Steps for full and selective commits, discard, change feeds, merging, and language upgrades.
  */
 public final class PublicationAndMergeSteps {
     private final ScenarioContext context;
@@ -44,17 +45,22 @@ public final class PublicationAndMergeSteps {
         this.context = context;
     }
 
-    @When("user $user commits working copy with message \"$message\" as $commitAlias")
+    @ParameterType("[^\\s,]+(?:\\s*,\\s*[^\\s,]+)*")
+    public List<String> aliases(String aliases) {
+        return List.of(aliases.split("\\s*,\\s*"));
+    }
+
+    @When("user {word} commits working copy with message {string} as {word}")
     public void commitAll(String user, String message, String commitAlias) {
         executeCommit(user, message, commitAlias, List.of(), List.of());
     }
 
-    @When("user $user commits root $rootAlias with message \"$message\" as $commitAlias")
+    @When("user {word} commits root {word} with message {string} as {word}")
     public void commitSingleRoot(String user, String rootAlias, String message, String commitAlias) {
         commitRoots(user, List.of(rootAlias), message, commitAlias);
     }
 
-    @When("user $user commits roots $rootAliases with message \"$message\" as $commitAlias")
+    @When("user {word} commits roots {aliases} with message {string} as {word}")
     public void commitRoots(String user, List<String> rootAliases, String message, String commitAlias) {
         final List<RootKeyDto> roots = rootAliases.stream().map(alias -> {
             final NodeRef ref = context.resolveNode(alias.strip());
@@ -63,22 +69,22 @@ public final class PublicationAndMergeSteps {
         executeCommit(user, message, commitAlias, List.of(), roots);
     }
 
-    @When("user $user commits model $modelRef with message \"$message\" as $commitAlias")
+    @When("user {word} commits model {word} with message {string} as {word}")
     public void commitSingleModel(String user, String modelRef, String message, String commitAlias) {
         commitModels(user, List.of(modelRef), message, commitAlias);
     }
 
-    @When("user $user commits models $modelRefs with message \"$message\" as $commitAlias")
+    @When("user {word} commits models {aliases} with message {string} as {word}")
     public void commitModels(String user, List<String> modelRefs, String message, String commitAlias) {
         final List<String> models = modelRefs.stream().map(ref -> context.resolveModelId(ref.strip())).toList();
         executeCommit(user, message, commitAlias, models, List.of());
     }
 
-    @When("user $user commits selection with message \"$message\" as $commitAlias: $selectionTable")
-    public void commitSelection(String user, String message, String commitAlias, ExamplesTable selectionTable) {
+    @When("user {word} commits selection with message {string} as {word}:")
+    public void commitSelection(String user, String message, String commitAlias, DataTable selectionTable) {
         final var models = new ArrayList<String>();
         final var roots = new ArrayList<RootKeyDto>();
-        for (final Map<String, String> row : selectionTable.getRows()) {
+        for (final Map<String, String> row : TableAssertions.rows(selectionTable)) {
             final String kind = row.get("kind");
             if ("model".equalsIgnoreCase(kind)) {
                 models.add(context.resolveModelId(row.get("model")));
@@ -95,7 +101,7 @@ public final class PublicationAndMergeSteps {
         executeCommit(user, message, commitAlias, models, roots);
     }
 
-    @When("user $user retries commit $commitAlias with the same request ID")
+    @When("user {word} retries commit {word} with the same request ID")
     public void retryCommit(String user, String commitAlias) {
         final UserSession session = context.requireSession(user);
         final CommitRequestDto previous = session.lastCommitRequest();
@@ -107,7 +113,7 @@ public final class PublicationAndMergeSteps {
         }
     }
 
-    @When("user $user discards working copy changes")
+    @When("user {word} discards working copy changes")
     public void discard(String user) {
         final UserSession session = context.requireSession(user);
         final var request = new DiscardRequestDto(session.epoch(), session.revision());
@@ -118,7 +124,7 @@ public final class PublicationAndMergeSteps {
         }
     }
 
-    @When(value = "user $user polls changes since revision $since with epoch \"$epoch\"", priority = 10)
+    @When("user {word} polls changes since revision {long} with epoch {string}")
     public void pollChangesWithEpoch(String user, long since, String epoch) {
         final UserSession session = context.requireSession(user);
         final HttpOutcome outcome = context.get(context.branchPath(session.branch(),
@@ -128,20 +134,20 @@ public final class PublicationAndMergeSteps {
         }
     }
 
-    @When("user $user polls changes since revision $since")
+    @When("user {word} polls changes since revision {long}")
     public void pollChanges(String user, long since) {
         final UserSession session = context.requireSession(user);
         pollChangesWithEpoch(user, since, session.epoch());
     }
 
-    @Then("working copy state has revision $rev, changedRoots $roots, and pendingEdits $cmp $count")
+    @Then("working copy state has revision {long}, changedRoots {int}, and pendingEdits {word} {long}")
     public void assertWorkingCopyState(long rev, int roots, String cmp, long count) {
         final StateDto state = context.getJson(context.branchPath(context.currentBranch(), "/working-copy"), StateDto.class);
         assertEquals(rev, state.getRevision(), "Working copy revision mismatch");
         assertPendingState(state, roots, cmp, count);
     }
 
-    @Then("working copy state has changedRoots $roots and pendingEdits $cmp $count")
+    @Then("working copy state has changedRoots {int} and pendingEdits {word} {long}")
     public void assertWorkingCopyPendingState(int roots, String cmp, long count) {
         final StateDto state = context.getJson(context.branchPath(context.currentBranch(), "/working-copy"), StateDto.class);
         assertPendingState(state, roots, cmp, count);
@@ -157,7 +163,7 @@ public final class PublicationAndMergeSteps {
         }
     }
 
-    @Then("user $user epoch changed")
+    @Then("user {word} epoch changed")
     public void assertEpochChanged(String user) {
         final UserSession session = context.requireSession(user);
         assertNotEquals(session.initialEpoch(), session.epoch(), "Expected epoch to rotate after discard");
@@ -171,7 +177,7 @@ public final class PublicationAndMergeSteps {
         assertTrue(Boolean.TRUE.equals(feed.getReload()), "Expected reload=true in change feed");
     }
 
-    @Then("change feed returns $count batches")
+    @Then("change feed returns {int} batches")
     public void assertFeedBatchCount(int count) {
         final HttpOutcome outcome = context.lastOutcome();
         ScenarioContext.assertStatus(200, outcome);
@@ -179,13 +185,13 @@ public final class PublicationAndMergeSteps {
         assertEquals(count, feed.getBatches().size(), "Feed batch count mismatch");
     }
 
-    @Then("commit $commitAlias has $parentCount parent(s)")
+    @Then("commit {word} has {int} parent\\(s\\)")
     public void assertCommitParentCount(String commitAlias, int parentCount) {
         final CommitDto commit = context.commitDto(commitAlias);
         assertEquals(parentCount, commit.getParents().size(), "Commit parent count mismatch for " + commitAlias);
     }
 
-    @Then("commit $commitAlias contains model $modelRef")
+    @Then("commit {word} contains model {word}")
     public void assertCommitContainsModel(String commitAlias, String modelRef) {
         final String modelId = context.resolveModelId(modelRef);
         final String commitId = context.resolveCommitId(commitAlias);
@@ -196,7 +202,7 @@ public final class PublicationAndMergeSteps {
                 "Expected model '" + modelRef + "' in commit " + commitId);
     }
 
-    @Then("commit $commitAlias does not contain model $modelRef")
+    @Then("commit {word} does not contain model {word}")
     public void assertCommitExcludesModel(String commitAlias, String modelRef) {
         final String modelId = context.resolveModelId(modelRef);
         final String commitId = context.resolveCommitId(commitAlias);
@@ -207,7 +213,7 @@ public final class PublicationAndMergeSteps {
                 "Did not expect model '" + modelRef + "' in commit " + commitId);
     }
 
-    @Then("commit $commitAlias does not contain root $rootAlias in model $modelRef")
+    @Then("commit {word} does not contain root {word} in model {word}")
     public void assertCommitExcludesRoot(String commitAlias, String rootAlias, String modelRef) {
         final NodeRef root = context.resolveNode(rootAlias);
         final String modelId = context.resolveModelId(modelRef);
@@ -225,30 +231,30 @@ public final class PublicationAndMergeSteps {
         listCommitsOnBranch(context.currentBranch());
     }
 
-    @When(value = "a client lists commits on branch $branchAlias", priority = 10)
+    @When("a client lists commits on branch {word}")
     public void listCommitsOnBranch(String branchAlias) {
         final String branch = context.resolveBranch(branchAlias);
         context.get(context.branchPath(branch, "/commits?offset=0&limit=100"));
     }
 
-    @Then("commits match: $expectedTable")
-    public void assertCommitsMatch(ExamplesTable expectedTable) {
+    @Then("commits match:")
+    public void assertCommitsMatch(DataTable expectedTable) {
         assertCommitsOnBranchMatch(context.currentBranch(), expectedTable);
     }
 
-    @Then(value = "commits on branch $branchAlias match: $expectedTable", priority = 10)
-    public void assertCommitsOnBranchMatch(String branchAlias, ExamplesTable expectedTable) {
+    @Then("commits on branch {word} match:")
+    public void assertCommitsOnBranchMatch(String branchAlias, DataTable expectedTable) {
         final List<CommitDto> items = fetchCommits(branchAlias);
         TableAssertions.assertMatches(expectedTable, items, this::commitCellMatches, "Commits");
     }
 
-    @Then("commits include: $expectedTable")
-    public void assertCommitsInclude(ExamplesTable expectedTable) {
+    @Then("commits include:")
+    public void assertCommitsInclude(DataTable expectedTable) {
         assertCommitsOnBranchInclude(context.currentBranch(), expectedTable);
     }
 
-    @Then(value = "commits on branch $branchAlias include: $expectedTable", priority = 10)
-    public void assertCommitsOnBranchInclude(String branchAlias, ExamplesTable expectedTable) {
+    @Then("commits on branch {word} include:")
+    public void assertCommitsOnBranchInclude(String branchAlias, DataTable expectedTable) {
         final List<CommitDto> items = fetchCommits(branchAlias);
         TableAssertions.assertIncludes(expectedTable, items, this::commitCellMatches, "Commits");
     }
@@ -268,7 +274,7 @@ public final class PublicationAndMergeSteps {
         };
     }
 
-    @Then("branch commit history includes $commitAlias")
+    @Then("branch commit history includes {word}")
     public void assertBranchHistoryIncludes(String commitAlias) {
         final String commitId = context.resolveCommitId(commitAlias);
         final PageCommitDto history = context.getJson(context.branchPath(context.currentBranch(), "/commits?offset=0&limit=100"),
@@ -277,7 +283,7 @@ public final class PublicationAndMergeSteps {
                 "Commit " + commitId + " not found in history of " + context.currentBranch());
     }
 
-    @When("user $user merges branch $sourceBranch into active branch with message \"$message\" as $mergeAlias")
+    @When("user {word} merges branch {word} into active branch with message {string} as {word}")
     public void mergeBranch(String user, String sourceBranch, String message, String mergeAlias) {
         final UserSession targetSession = context.requireSession(user);
         final String actualSource = context.resolveBranch(sourceBranch);
@@ -297,7 +303,7 @@ public final class PublicationAndMergeSteps {
         }
     }
 
-    @When("user $user requests merge details between $beforeCommit and $afterCommit")
+    @When("user {word} requests merge details between {word} and {word}")
     public void mergeDetailsBetweenCommits(String user, String beforeCommit, String afterCommit) {
         final String before = context.resolveCommitId(beforeCommit);
         final String after = context.resolveCommitId(afterCommit);
@@ -312,7 +318,7 @@ public final class PublicationAndMergeSteps {
                 + "/merge-details/" + ScenarioContext.enc(rootId) + "?before=" + ScenarioContext.enc(before) + "&after=" + ScenarioContext.enc(after));
     }
 
-    @When("user $user requests merge details for root $rootAlias between $beforeCommit and $afterCommit")
+    @When("user {word} requests merge details for root {word} between {word} and {word}")
     public void mergeDetailsForRoot(String user, String rootAlias, String beforeCommit, String afterCommit) {
         final NodeRef root = context.resolveNode(rootAlias);
         final String before = context.resolveCommitId(beforeCommit);
@@ -321,13 +327,13 @@ public final class PublicationAndMergeSteps {
                 + "/merge-details/" + ScenarioContext.enc(root.nodeId()) + "?before=" + ScenarioContext.enc(before) + "&after=" + ScenarioContext.enc(after));
     }
 
-    @Then("merge result status is \"$status\"")
+    @Then("merge result status is {string}")
     public void assertMergeStatus(String status) {
         final MergedDto merged = ScenarioContext.readJson(context.lastOutcome().body(), MergedDto.class);
         assertEquals(status, merged.getReport().getStatus().getValue());
     }
 
-    @Then("merge conflicts include root $rootAlias")
+    @Then("merge conflicts include root {word}")
     public void assertMergeConflictsInclude(String rootAlias) {
         final NodeRef root = context.resolveNode(rootAlias);
         final var json = context.lastOutcome().json();
@@ -344,7 +350,7 @@ public final class PublicationAndMergeSteps {
         assertTrue(found, "Conflict for root " + root.nodeId() + " not found in " + conflicts);
     }
 
-    @When("user $user previews upgrade of provider $provider to version $version")
+    @When("user {word} previews upgrade of provider {word} to version {int}")
     public void previewUpgrade(String user, String provider, int version) {
         final UserSession session = context.requireSession(user);
         final var request = new UpgradeRequestDto(session.epoch(), session.revision(), session.head(), provider, version);
@@ -354,7 +360,7 @@ public final class PublicationAndMergeSteps {
         }
     }
 
-    @When("user $user applies upgrade of provider $provider to version $version with message \"$message\" as $commitAlias")
+    @When("user {word} applies upgrade of provider {word} to version {int} with message {string} as {word}")
     public void applyUpgrade(String user, String provider, int version, String message, String commitAlias) {
         final UserSession session = context.requireSession(user);
         final var request = new UpgradeRequestDto(session.epoch(), session.revision(), session.head(), provider, version)
@@ -369,7 +375,7 @@ public final class PublicationAndMergeSteps {
         }
     }
 
-    @Then("upgrade preview for $user includes model $modelRef and step $provider $from -> $to with changedRoots $changedRoots")
+    @Then("upgrade preview for {word} includes model {word} and step {word} {int} -> {int} with changedRoots {int}")
     public void assertUpgradePreviewIncludes(String user, String modelRef, String provider, int from, int to, int changedRoots) {
         final UpgradePreviewDto preview = context.requireSession(user).lastUpgradePreview();
         assertNotNull(preview, "No upgrade preview recorded for user " + user);
@@ -381,7 +387,7 @@ public final class PublicationAndMergeSteps {
         assertEquals(changedRoots, preview.getChangedRoots(), "Upgrade preview changedRoots mismatch");
     }
 
-    @Then("upgrade preview for $user excludes model $modelRef")
+    @Then("upgrade preview for {word} excludes model {word}")
     public void assertUpgradePreviewExcludes(String user, String modelRef) {
         final UpgradePreviewDto preview = context.requireSession(user).lastUpgradePreview();
         assertNotNull(preview, "No upgrade preview recorded for user " + user);
@@ -390,7 +396,7 @@ public final class PublicationAndMergeSteps {
                 "Expected preview models " + preview.getModels() + " to exclude " + modelRef + " (" + modelId + ")");
     }
 
-    @Then("upgrade result for $user includes model $modelRef and step $provider $from -> $to")
+    @Then("upgrade result for {word} includes model {word} and step {word} {int} -> {int}")
     public void assertUpgradeResultIncludes(String user, String modelRef, String provider, int from, int to) {
         final UpgradeResultDto result = context.requireSession(user).lastUpgradeResult();
         assertNotNull(result, "No upgrade result recorded for user " + user);
@@ -401,7 +407,7 @@ public final class PublicationAndMergeSteps {
                 "Expected step " + provider + " " + from + " -> " + to + " in " + result.getSteps());
     }
 
-    @Then("upgrade result for $user excludes model $modelRef")
+    @Then("upgrade result for {word} excludes model {word}")
     public void assertUpgradeResultExcludes(String user, String modelRef) {
         final UpgradeResultDto result = context.requireSession(user).lastUpgradeResult();
         assertNotNull(result, "No upgrade result recorded for user " + user);
@@ -410,7 +416,7 @@ public final class PublicationAndMergeSteps {
                 "Expected upgrade models " + result.getModels() + " to exclude " + modelRef + " (" + modelId + ")");
     }
 
-    @Then("model $modelRef has language $provider at version $version")
+    @Then("model {word} has language {word} at version {int}")
     public void assertWorkingModelLanguageVersion(String modelRef, String provider, int version) {
         final String modelId = context.resolveModelId(modelRef);
         final List<ModelInfoDto> models = context.getList(context.branchPath(context.currentBranch(), "/working-copy/models"),
@@ -422,7 +428,7 @@ public final class PublicationAndMergeSteps {
         assertEquals(version, lang.getVersion(), "Language version mismatch on model " + modelRef);
     }
 
-    @Then(value = "model $modelRef in commit $commitAlias has language $provider at version $version", priority = 10)
+    @Then("model {word} in commit {word} has language {word} at version {int}")
     public void assertCommitModelLanguageVersion(String modelRef, String commitAlias, String provider, int version) {
         final String modelId = context.resolveModelId(modelRef);
         final String commitId = context.resolveCommitId(commitAlias);

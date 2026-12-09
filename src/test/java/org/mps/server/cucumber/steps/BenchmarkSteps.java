@@ -1,4 +1,4 @@
-package org.mps.server.jbehave.steps;
+package org.mps.server.cucumber.steps;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -11,20 +11,20 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.jbehave.core.annotations.Then;
-import org.jbehave.core.annotations.When;
-import org.mps.server.jbehave.ScenarioContext;
-import org.mps.server.jbehave.ScenarioContext.BenchmarkResult;
-import org.mps.server.jbehave.ScenarioContext.HttpOutcome;
-import org.mps.server.jbehave.ScenarioContext.NodeRef;
-import org.mps.server.jbehave.ScenarioContext.UserSession;
+import io.cucumber.java.en.Then;
+import io.cucumber.java.en.When;
+import org.mps.server.cucumber.ScenarioContext;
+import org.mps.server.cucumber.ScenarioContext.BenchmarkResult;
+import org.mps.server.cucumber.ScenarioContext.HttpOutcome;
+import org.mps.server.cucumber.ScenarioContext.NodeRef;
+import org.mps.server.cucumber.ScenarioContext.UserSession;
 import org.mps.server.rest.dto.EditDto;
 import org.mps.server.rest.dto.EditKindDto;
 import org.mps.server.rest.dto.FeatureDto;
 import org.mps.server.rest.dto.NodeDetailsDto;
 
 /**
- * JBehave steps for measuring working-copy edit, read, and polling latency and throughput.
+ * Steps for measuring working-copy edit, read, and polling latency and throughput.
  */
 public final class BenchmarkSteps {
     private final ScenarioContext context;
@@ -33,7 +33,7 @@ public final class BenchmarkSteps {
         this.context = context;
     }
 
-    @When("user $user benchmarks $iterations property edits on node $nodeAlias setting $propName")
+    @When("user {word} benchmarks {int} property edits on node {word} setting {word}")
     public void benchmarkPropertyEdits(String user, int iterations, String nodeAlias, String propName) {
         assertTrue(iterations > 0, "iterations must be > 0");
         final UserSession session = context.requireSession(user);
@@ -55,7 +55,7 @@ public final class BenchmarkSteps {
         record("property-edits(" + propName + ")", latencies, System.nanoTime() - wallStart);
     }
 
-    @When("user $user benchmarks $iterations reads of node $nodeAlias")
+    @When("user {word} benchmarks {int} reads of node {word}")
     public void benchmarkNodeReads(String user, int iterations, String nodeAlias) {
         assertTrue(iterations > 0, "iterations must be > 0");
         final UserSession session = context.requireSession(user);
@@ -74,12 +74,12 @@ public final class BenchmarkSteps {
         record("node-reads(" + nodeAlias + ")", latencies, System.nanoTime() - wallStart);
     }
 
-    @When("user $user benchmarks $iterations polls on working copy")
+    @When("user {word} benchmarks {int} polls on working copy")
     public void benchmarkSequentialPolls(String user, int iterations) {
         benchmarkConcurrentPolls(user, iterations, 1);
     }
 
-    @When("user $user benchmarks $iterations polls across $concurrency concurrent clients")
+    @When("user {word} benchmarks {int} polls across {int} concurrent clients")
     public void benchmarkConcurrentPolls(String user, int iterations, int concurrency) {
         assertTrue(iterations > 0, "iterations must be > 0");
         assertTrue(concurrency > 0, "concurrency must be > 0");
@@ -129,27 +129,27 @@ public final class BenchmarkSteps {
         record("polls(c=" + concurrency + ")", latencies, totalWall);
     }
 
-    @Then("the benchmark completes with $count successful operations")
+    @Then("the benchmark completes with {int} successful operations")
     public void assertBenchmarkCount(int count) {
         final BenchmarkResult result = requireBenchmark();
         assertEquals(count, result.successCount(), "Benchmark operation count mismatch for " + result.label());
     }
 
-    @Then("the benchmark average latency is under $maxMs ms")
+    @Then("the benchmark average latency is under {double} ms")
     public void assertAverageLatencyUnder(double maxMs) {
         final BenchmarkResult result = requireBenchmark();
         assertTrue(result.avgMs() < maxMs,
                 String.format(Locale.ROOT, "Expected avg latency < %.2f ms for %s, was %.2f ms", maxMs, result.label(), result.avgMs()));
     }
 
-    @Then("the benchmark p95 latency is under $maxMs ms")
+    @Then("the benchmark p95 latency is under {double} ms")
     public void assertP95LatencyUnder(double maxMs) {
         final BenchmarkResult result = requireBenchmark();
         assertTrue(result.p95Ms() < maxMs,
                 String.format(Locale.ROOT, "Expected p95 latency < %.2f ms for %s, was %.2f ms", maxMs, result.label(), result.p95Ms()));
     }
 
-    @Then("the benchmark throughput is at least $minOps ops/s")
+    @Then("the benchmark throughput is at least {double} ops\\/s")
     public void assertThroughputAtLeast(double minOps) {
         final BenchmarkResult result = requireBenchmark();
         assertTrue(result.opsPerSecond() >= minOps,

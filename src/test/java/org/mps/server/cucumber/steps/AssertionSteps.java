@@ -1,4 +1,4 @@
-package org.mps.server.jbehave.steps;
+package org.mps.server.cucumber.steps;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -8,12 +8,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.Map;
 
-import org.jbehave.core.annotations.Then;
-import org.jbehave.core.model.ExamplesTable;
-import org.mps.server.jbehave.ScenarioContext;
-import org.mps.server.jbehave.ScenarioContext.HttpOutcome;
-import org.mps.server.jbehave.ScenarioContext.NodeRef;
-import org.mps.server.jbehave.TableAssertions;
+import io.cucumber.java.en.Then;
+import io.cucumber.datatable.DataTable;
+import org.mps.server.cucumber.ScenarioContext;
+import org.mps.server.cucumber.ScenarioContext.HttpOutcome;
+import org.mps.server.cucumber.ScenarioContext.NodeRef;
+import org.mps.server.cucumber.TableAssertions;
 import org.mps.server.rest.dto.ModelInfoDto;
 import org.mps.server.rest.dto.ModelSnapshotDto;
 import org.mps.server.rest.dto.NodeDetailsDto;
@@ -24,7 +24,7 @@ import org.mps.server.rest.dto.RootDto;
 import org.mps.server.rest.dto.RootSummaryDto;
 
 /**
- * JBehave assertion steps for HTTP envelopes, diagnostics, models, roots, and node properties/references/children.
+ * Assertion steps for HTTP envelopes, diagnostics, models, roots, and node properties, references, and children.
  */
 public final class AssertionSteps {
     private final ScenarioContext context;
@@ -38,13 +38,13 @@ public final class AssertionSteps {
         ScenarioContext.assertStatus(200, context.lastOutcome());
     }
 
-    @Then("the last request failed with status $status")
+    @Then("the last request failed with status {int}")
     public void assertLastFailed(int status) {
         final HttpOutcome outcome = context.lastOutcome();
         assertEquals(status, outcome.status(), "Unexpected status with body: " + outcome.body());
     }
 
-    @Then("the last error message contains \"$text\"")
+    @Then("the last error message contains {string}")
     public void assertLastErrorContains(String text) {
         final HttpOutcome outcome = context.lastOutcome();
         assertNotNull(outcome.json(), "Expected JSON error body, got: " + outcome.body());
@@ -52,13 +52,13 @@ public final class AssertionSteps {
         assertTrue(message.contains(text), "Expected error containing '" + text + "' but was: " + outcome.body());
     }
 
-    @Then("the validation diagnostics include: $table")
-    public void assertDiagnostics(ExamplesTable table) {
+    @Then("the validation diagnostics include:")
+    public void assertDiagnostics(DataTable table) {
         final HttpOutcome outcome = context.lastOutcome();
         assertNotNull(outcome.json(), "Expected JSON validation envelope, got: " + outcome.body());
         final JsonNode diagnostics = outcome.json().path("diagnostics");
         assertTrue(diagnostics.isArray() && !diagnostics.isEmpty(), "Expected diagnostics array in: " + outcome.body());
-        for (final Map<String, String> row : table.getRows()) {
+        for (final Map<String, String> row : TableAssertions.rows(table)) {
             final String expectedMessage = row.getOrDefault("message", "");
             boolean matched = false;
             for (final JsonNode item : diagnostics) {
@@ -71,10 +71,10 @@ public final class AssertionSteps {
         }
     }
 
-    @Then("response headers match: $table")
-    public void assertHeaders(ExamplesTable table) {
+    @Then("response headers match:")
+    public void assertHeaders(DataTable table) {
         final HttpOutcome outcome = context.lastOutcome();
-        for (final Map<String, String> row : table.getRows()) {
+        for (final Map<String, String> row : TableAssertions.rows(table)) {
             final String name = row.get("header");
             final String expected = row.get("value");
             final String actual = outcome.headers().firstValue(name).orElse(null);
@@ -87,18 +87,18 @@ public final class AssertionSteps {
         }
     }
 
-    @Then("working copy contains models: $expectedTable")
-    public void assertWorkingModels(ExamplesTable expectedTable) {
+    @Then("working copy contains models:")
+    public void assertWorkingModels(DataTable expectedTable) {
         final List<ModelInfoDto> models = context.getList(context.branchPath(context.currentBranch(), "/working-copy/models"),
                 new TypeReference<>() {});
         final List<String> names = models.stream().map(ModelInfoDto::getName).toList();
-        for (final Map<String, String> row : expectedTable.getRows()) {
+        for (final Map<String, String> row : TableAssertions.rows(expectedTable)) {
             final String expectedName = row.get("name");
             assertTrue(names.contains(expectedName), "Expected model '" + expectedName + "' in " + names);
         }
     }
 
-    @Then("working copy root count in model $modelRef is $count")
+    @Then("working copy root count in model {word} is {int}")
     public void assertWorkingRootCount(String modelRef, int count) {
         final String modelId = context.resolveModelId(modelRef);
         final ModelSnapshotDto snapshot = context.getJson(
@@ -106,21 +106,21 @@ public final class AssertionSteps {
         assertEquals(count, snapshot.getRoots().size(), "Root count mismatch in model " + modelId);
     }
 
-    @Then("node $nodeAlias has properties: $expectedTable")
-    public void assertNodeProperties(String nodeAlias, ExamplesTable expectedTable) {
+    @Then("node {word} has properties:")
+    public void assertNodeProperties(String nodeAlias, DataTable expectedTable) {
         assertNodePropertiesOnBranch(nodeAlias, context.currentBranch(), expectedTable);
     }
 
-    @Then(value = "node $nodeAlias on branch $branchAlias has properties: $expectedTable", priority = 10)
-    public void assertNodePropertiesOnBranch(String nodeAlias, String branchAlias, ExamplesTable expectedTable) {
+    @Then("node {word} on branch {word} has properties:")
+    public void assertNodePropertiesOnBranch(String nodeAlias, String branchAlias, DataTable expectedTable) {
         final NodeRef ref = context.resolveNode(nodeAlias);
         final String branch = context.resolveBranch(branchAlias);
         final NodeDetailsDto details = context.nodeDetails(branch, ref.modelId(), ref.nodeId());
         assertPropertiesMatch(details, expectedTable);
     }
 
-    @Then(value = "node $nodeAlias in commit $commitAlias has properties: $expectedTable", priority = 10)
-    public void assertNodePropertiesInCommit(String nodeAlias, String commitAlias, ExamplesTable expectedTable) {
+    @Then("node {word} in commit {word} has properties:")
+    public void assertNodePropertiesInCommit(String nodeAlias, String commitAlias, DataTable expectedTable) {
         final NodeRef ref = context.resolveNode(nodeAlias);
         final String commitId = context.resolveCommitId(commitAlias);
         final NodeDetailsDto details = context.getJson(
@@ -130,14 +130,14 @@ public final class AssertionSteps {
         assertPropertiesMatch(details, expectedTable);
     }
 
-    @Then("node $nodeAlias does not have property $propName")
+    @Then("node {word} does not have property {word}")
     public void assertNodePropertyUnset(String nodeAlias, String propName) {
         final NodeRef ref = context.resolveNode(nodeAlias);
         final NodeDetailsDto details = context.nodeDetails(context.currentBranch(), ref.modelId(), ref.nodeId());
         assertPropertyUnset(details, propName);
     }
 
-    @Then(value = "node $nodeAlias in commit $commitAlias does not have property $propName", priority = 10)
+    @Then("node {word} in commit {word} does not have property {word}")
     public void assertNodePropertyUnsetInCommit(String nodeAlias, String commitAlias, String propName) {
         final NodeRef ref = context.resolveNode(nodeAlias);
         final String commitId = context.resolveCommitId(commitAlias);
@@ -148,7 +148,7 @@ public final class AssertionSteps {
         assertPropertyUnset(details, propName);
     }
 
-    @Then("node $nodeAlias has concept $conceptName")
+    @Then("node {word} has concept {word}")
     public void assertNodeConcept(String nodeAlias, String conceptName) {
         final NodeRef ref = context.resolveNode(nodeAlias);
         final NodeDetailsDto details = context.nodeDetails(context.currentBranch(), ref.modelId(), ref.nodeId());
@@ -165,17 +165,17 @@ public final class AssertionSteps {
                         + ", but was: " + (field.isPresent() ? field.get().getValue() : null));
     }
 
-    @Then("node $nodeAlias has references: $expectedTable")
-    public void assertNodeReferences(String nodeAlias, ExamplesTable expectedTable) {
+    @Then("node {word} has references:")
+    public void assertNodeReferences(String nodeAlias, DataTable expectedTable) {
         assertNodeReferencesOnBranch(nodeAlias, context.currentBranch(), expectedTable);
     }
 
-    @Then(value = "node $nodeAlias on branch $branchAlias has references: $expectedTable", priority = 10)
-    public void assertNodeReferencesOnBranch(String nodeAlias, String branchAlias, ExamplesTable expectedTable) {
+    @Then("node {word} on branch {word} has references:")
+    public void assertNodeReferencesOnBranch(String nodeAlias, String branchAlias, DataTable expectedTable) {
         final NodeRef ref = context.resolveNode(nodeAlias);
         final String branch = context.resolveBranch(branchAlias);
         final NodeDetailsDto details = context.nodeDetails(branch, ref.modelId(), ref.nodeId());
-        for (final Map<String, String> row : expectedTable.getRows()) {
+        for (final Map<String, String> row : TableAssertions.rows(expectedTable)) {
             final String refName = row.get("name");
             final String expectedTarget = row.get("target");
             final NodeRef expectedRef = context.resolveNode(expectedTarget);
@@ -188,13 +188,13 @@ public final class AssertionSteps {
         }
     }
 
-    @Then("node $nodeAlias has children: $expectedTable")
-    public void assertNodeChildren(String nodeAlias, ExamplesTable expectedTable) {
+    @Then("node {word} has children:")
+    public void assertNodeChildren(String nodeAlias, DataTable expectedTable) {
         assertNodeChildrenOnBranch(nodeAlias, context.currentBranch(), expectedTable);
     }
 
-    @Then(value = "node $nodeAlias on branch $branchAlias has children: $expectedTable", priority = 10)
-    public void assertNodeChildrenOnBranch(String nodeAlias, String branchAlias, ExamplesTable expectedTable) {
+    @Then("node {word} on branch {word} has children:")
+    public void assertNodeChildrenOnBranch(String nodeAlias, String branchAlias, DataTable expectedTable) {
         final NodeRef ref = context.resolveNode(nodeAlias);
         final String branch = context.resolveBranch(branchAlias);
         final RootDto root = context.getJson(
@@ -203,12 +203,12 @@ public final class AssertionSteps {
         assertChildrenMatch(root.getTree(), expectedTable);
     }
 
-    @Then("root $rootAlias has folder \"$folder\"")
+    @Then("root {word} has folder {string}")
     public void assertRootFolder(String rootAlias, String folder) {
         assertRootFolderOnBranch(rootAlias, context.currentBranch(), folder);
     }
 
-    @Then(value = "root $rootAlias on branch $branchAlias has folder \"$folder\"", priority = 10)
+    @Then("root {word} on branch {word} has folder {string}")
     public void assertRootFolderOnBranch(String rootAlias, String branchAlias, String folder) {
         final NodeRef ref = context.resolveNode(rootAlias);
         final String branch = context.resolveBranch(branchAlias);
@@ -218,7 +218,7 @@ public final class AssertionSteps {
         assertEquals(folder, root.getFolder());
     }
 
-    @Then(value = "root $rootAlias in commit $commitAlias has folder \"$folder\"", priority = 10)
+    @Then("root {word} in commit {word} has folder {string}")
     public void assertRootFolderInCommit(String rootAlias, String commitAlias, String folder) {
         final NodeRef ref = context.resolveNode(rootAlias);
         final String commitId = context.resolveCommitId(commitAlias);
@@ -229,30 +229,30 @@ public final class AssertionSteps {
         assertEquals(folder, root.getFolder());
     }
 
-    @Then("root nodes match: $expectedTable")
-    public void assertWorkingRootNodesMatch(ExamplesTable expectedTable) {
+    @Then("root nodes match:")
+    public void assertWorkingRootNodesMatch(DataTable expectedTable) {
         assertWorkingRootNodesInModelMatch("default", expectedTable);
     }
 
-    @Then("root nodes include: $expectedTable")
-    public void assertWorkingRootNodesInclude(ExamplesTable expectedTable) {
+    @Then("root nodes include:")
+    public void assertWorkingRootNodesInclude(DataTable expectedTable) {
         assertWorkingRootNodesInModelInclude("default", expectedTable);
     }
 
-    @Then(value = "root nodes in model $modelRef match: $expectedTable", priority = 10)
-    public void assertWorkingRootNodesInModelMatch(String modelRef, ExamplesTable expectedTable) {
+    @Then("root nodes in model {word} match:")
+    public void assertWorkingRootNodesInModelMatch(String modelRef, DataTable expectedTable) {
         final List<RootSummaryDto> roots = fetchWorkingRoots(modelRef, context.currentBranch());
         TableAssertions.assertMatches(expectedTable, roots, this::rootCellMatches, "Working copy root nodes");
     }
 
-    @Then(value = "root nodes in model $modelRef include: $expectedTable", priority = 10)
-    public void assertWorkingRootNodesInModelInclude(String modelRef, ExamplesTable expectedTable) {
+    @Then("root nodes in model {word} include:")
+    public void assertWorkingRootNodesInModelInclude(String modelRef, DataTable expectedTable) {
         final List<RootSummaryDto> roots = fetchWorkingRoots(modelRef, context.currentBranch());
         TableAssertions.assertIncludes(expectedTable, roots, this::rootCellMatches, "Working copy root nodes");
     }
 
-    @Then(value = "root nodes in model $modelRef on branch $branchAlias match: $expectedTable", priority = 20)
-    public void assertBranchRootNodesMatch(String modelRef, String branchAlias, ExamplesTable expectedTable) {
+    @Then("root nodes in model {word} on branch {word} match:")
+    public void assertBranchRootNodesMatch(String modelRef, String branchAlias, DataTable expectedTable) {
         final String modelId = context.resolveModelId(modelRef);
         final String branch = context.resolveBranch(branchAlias);
         final List<RootSummaryDto> roots = context.getJson(
@@ -261,8 +261,8 @@ public final class AssertionSteps {
         TableAssertions.assertMatches(expectedTable, roots, this::rootCellMatches, "Branch head root nodes");
     }
 
-    @Then(value = "root nodes in model $modelRef on branch $branchAlias include: $expectedTable", priority = 20)
-    public void assertBranchRootNodesInclude(String modelRef, String branchAlias, ExamplesTable expectedTable) {
+    @Then("root nodes in model {word} on branch {word} include:")
+    public void assertBranchRootNodesInclude(String modelRef, String branchAlias, DataTable expectedTable) {
         final String modelId = context.resolveModelId(modelRef);
         final String branch = context.resolveBranch(branchAlias);
         final List<RootSummaryDto> roots = context.getJson(
@@ -271,32 +271,32 @@ public final class AssertionSteps {
         TableAssertions.assertIncludes(expectedTable, roots, this::rootCellMatches, "Branch head root nodes");
     }
 
-    @Then(value = "root nodes in model $modelRef in commit $commitAlias match: $expectedTable", priority = 20)
-    public void assertCommitRootNodesMatch(String modelRef, String commitAlias, ExamplesTable expectedTable) {
+    @Then("root nodes in model {word} in commit {word} match:")
+    public void assertCommitRootNodesMatch(String modelRef, String commitAlias, DataTable expectedTable) {
         final List<RootSummaryDto> roots = fetchCommitRoots(modelRef, commitAlias);
         TableAssertions.assertMatches(expectedTable, roots, this::rootCellMatches, "Commit root nodes");
     }
 
-    @Then(value = "root nodes in model $modelRef in commit $commitAlias include: $expectedTable", priority = 20)
-    public void assertCommitRootNodesInclude(String modelRef, String commitAlias, ExamplesTable expectedTable) {
+    @Then("root nodes in model {word} in commit {word} include:")
+    public void assertCommitRootNodesInclude(String modelRef, String commitAlias, DataTable expectedTable) {
         final List<RootSummaryDto> roots = fetchCommitRoots(modelRef, commitAlias);
         TableAssertions.assertIncludes(expectedTable, roots, this::rootCellMatches, "Commit root nodes");
     }
 
-    @Then("properties of node $nodeAlias match: $expectedTable")
-    public void assertExactNodeProperties(String nodeAlias, ExamplesTable expectedTable) {
+    @Then("properties of node {word} match:")
+    public void assertExactNodeProperties(String nodeAlias, DataTable expectedTable) {
         assertExactNodePropertiesOnBranch(nodeAlias, context.currentBranch(), expectedTable);
     }
 
-    @Then(value = "properties of node $nodeAlias on branch $branchAlias match: $expectedTable", priority = 10)
-    public void assertExactNodePropertiesOnBranch(String nodeAlias, String branchAlias, ExamplesTable expectedTable) {
+    @Then("properties of node {word} on branch {word} match:")
+    public void assertExactNodePropertiesOnBranch(String nodeAlias, String branchAlias, DataTable expectedTable) {
         final NodeRef ref = context.resolveNode(nodeAlias);
         final NodeDetailsDto details = context.nodeDetails(context.resolveBranch(branchAlias), ref.modelId(), ref.nodeId());
         TableAssertions.assertMatches(expectedTable, details.getProperties(), this::propertyCellMatches, "Node properties");
     }
 
-    @Then(value = "properties of node $nodeAlias in commit $commitAlias match: $expectedTable", priority = 10)
-    public void assertExactNodePropertiesInCommit(String nodeAlias, String commitAlias, ExamplesTable expectedTable) {
+    @Then("properties of node {word} in commit {word} match:")
+    public void assertExactNodePropertiesInCommit(String nodeAlias, String commitAlias, DataTable expectedTable) {
         final NodeRef ref = context.resolveNode(nodeAlias);
         final String commitId = context.resolveCommitId(commitAlias);
         final NodeDetailsDto details = context.getJson(
@@ -342,8 +342,8 @@ public final class AssertionSteps {
         };
     }
 
-    private static void assertPropertiesMatch(NodeDetailsDto details, ExamplesTable expectedTable) {
-        for (final Map<String, String> row : expectedTable.getRows()) {
+    private static void assertPropertiesMatch(NodeDetailsDto details, DataTable expectedTable) {
+        for (final Map<String, String> row : TableAssertions.rows(expectedTable)) {
             final String propName = row.get("name");
             final String expectedVal = row.get("value");
             final var prop = details.getProperties().stream()
@@ -354,9 +354,9 @@ public final class AssertionSteps {
         }
     }
 
-    private static void assertChildrenMatch(NodeDto parent, ExamplesTable expectedTable) {
+    private static void assertChildrenMatch(NodeDto parent, DataTable expectedTable) {
         final var children = parent.getChildren();
-        for (final Map<String, String> row : expectedTable.getRows()) {
+        for (final Map<String, String> row : TableAssertions.rows(expectedTable)) {
             final String role = row.get("role");
             final String concept = row.get("concept");
             final String name = row.get("name");

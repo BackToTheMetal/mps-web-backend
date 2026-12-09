@@ -19,7 +19,8 @@
     <mps.version>2026.1.2</mps.version>
     <mps.home>${env.MPS_HOME}</mps.home>
     <openapi-generator.version>7.12.0</openapi-generator.version>
-    <jbehave.version>5.2.0</jbehave.version>
+    <cucumber.version>7.34.9</cucumber.version>
+    <mps.test.features.dir>${project.basedir}/src/test/resources/features</mps.test.features.dir>
     <archunit.version>1.3.0</archunit.version>
     <jacoco.version>0.8.14</jacoco.version>
   </properties>
@@ -130,9 +131,15 @@
       <scope>test</scope>
     </dependency>
     <dependency>
-      <groupId>org.jbehave</groupId>
-      <artifactId>jbehave-core</artifactId>
-      <version>${jbehave.version}</version>
+      <groupId>io.cucumber</groupId>
+      <artifactId>cucumber-java</artifactId>
+      <version>${cucumber.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.cucumber</groupId>
+      <artifactId>cucumber-core</artifactId>
+      <version>${cucumber.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -231,32 +238,6 @@
               <outputDirectory>${project.build.directory}/test-lib</outputDirectory>
             </configuration>
           </execution>
-          <execution>
-            <id>jbehave-report-assets</id>
-            <phase>pre-integration-test</phase>
-            <goals>
-              <goal>unpack</goal>
-            </goals>
-            <configuration>
-              <artifactItems>
-                <artifactItem>
-                  <groupId>org.jbehave</groupId>
-                  <artifactId>jbehave-core</artifactId>
-                  <version>${jbehave.version}</version>
-                  <type>jar</type>
-                </artifactItem>
-                <artifactItem>
-                  <groupId>org.jbehave.site</groupId>
-                  <artifactId>jbehave-site-resources</artifactId>
-                  <version>3.5</version>
-                  <type>zip</type>
-                </artifactItem>
-              </artifactItems>
-              <includes>images/**,js/**,style/**</includes>
-              <outputDirectory>${project.build.directory}/jbehave/view</outputDirectory>
-              <overWriteReleases>true</overWriteReleases>
-            </configuration>
-          </execution>
         </executions>
       </plugin>
 
@@ -286,7 +267,7 @@
             <mps.test.jar>${project.build.directory}/${project.build.finalName}.jar</mps.test.jar>
             <mps.test.database.dir>${project.basedir}/database</mps.test.database.dir>
             <mps.test.plugin.dir>${project.basedir}/src/test/resources/plugin/mindmap</mps.test.plugin.dir>
-            <mps.test.stories.dir>${project.basedir}/src/test/resources/stories</mps.test.stories.dir>
+            <mps.test.features.dir>${mps.test.features.dir}</mps.test.features.dir>
           </systemPropertyVariables>
         </configuration>
       </plugin>

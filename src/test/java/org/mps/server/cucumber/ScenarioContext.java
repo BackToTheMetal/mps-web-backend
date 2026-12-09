@@ -1,4 +1,4 @@
-package org.mps.server.jbehave;
+package org.mps.server.cucumber;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -21,8 +21,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
-import org.jbehave.core.annotations.AfterScenario;
-import org.jbehave.core.annotations.BeforeScenario;
+import io.cucumber.java.After;
+import io.cucumber.java.Before;
 import org.mps.server.model.JsonCodec;
 import org.mps.server.rest.dto.BatchRequestDto;
 import org.mps.server.rest.dto.CommitDto;
@@ -264,7 +264,7 @@ public final class ScenarioContext {
         resetScenario();
     }
 
-    @BeforeScenario
+    @Before
     public void resetScenario() {
         currentRepoId = defaultRepoId;
         activeMainHead = mainHead;
@@ -285,7 +285,7 @@ public final class ScenarioContext {
         aclAliases.clear();
     }
 
-    @AfterScenario
+    @After
     public void restoreDefaultBackendPlugin() throws Exception {
         if (backend != null && backend.defaultPluginVersion() != null
                 && !backend.defaultPluginVersion().equals(backend.activePluginVersion())) {
@@ -545,13 +545,27 @@ public final class ScenarioContext {
         throw new AssertionError("Root concept not found in /api/languages: " + conceptName);
     }
 
-    public FeatureDto resolveDefaultRootConcept() {
+    public ModelInfoDto workingModel(String branch, String modelRef) {
+        final List<ModelInfoDto> models = getList(branchPath(branch, "/working-copy/models"), new TypeReference<>() {});
+        if (modelRef == null || modelRef.isBlank() || "default".equalsIgnoreCase(modelRef)) {
+            assertFalse(models.isEmpty(), "No models exist in the working copy of " + branch);
+            return models.stream().filter(model -> model.getId().equals(defaultModelId)).findFirst().orElseGet(models::getFirst);
+        }
+        final ModelInfoDto aliased = modelAliases.get(modelRef);
+        final String target = aliased == null ? modelRef : aliased.getId();
+        return models.stream()
+                .filter(model -> target.equals(model.getId()) || target.equals(model.getName()) || target.equals(model.getReference()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Model " + modelRef + " was not found on " + branch));
+    }
+
+    public FeatureDto resolveDefaultRootConcept(ModelInfoDto model) {
         for (final LanguageReleaseDto release : languages()) {
-            if (!release.getRoots().isEmpty()) {
+            if (release.getVersion().equals(model.getLanguages().get(release.getProvider())) && !release.getRoots().isEmpty()) {
                 return release.getRoots().getFirst();
             }
         }
-        throw new AssertionError("No root concepts found in /api/languages");
+        throw new AssertionError("No root concepts are available for the languages used by model " + model.getName());
     }
 
     public NodeDetailsDto nodeDetails(String branch, String modelId, String nodeId) {
