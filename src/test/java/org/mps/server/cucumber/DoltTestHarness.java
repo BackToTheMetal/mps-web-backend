@@ -233,7 +233,9 @@ public final class DoltTestHarness implements AutoCloseable {
         Files.createDirectories(run);
         final Path sdk = options.mpsHome().toAbsolutePath().normalize();
         final Path jar = options.serverJar().toAbsolutePath().normalize();
-        final String java = sdk.resolve(System.getProperty("os.name").startsWith("Windows") ? "jbr/bin/java.exe" : "jbr/bin/java").toString();
+        final Path macJava = sdk.resolve("jbr/Contents/Home/bin/java");
+        final Path flatJava = sdk.resolve(System.getProperty("os.name").startsWith("Windows") ? "jbr/bin/java.exe" : "jbr/bin/java");
+        final String java = (Files.isRegularFile(macJava) ? macJava : flatJava).toString();
 
         final var cmd = new ArrayList<>(List.of(java, "--enable-native-access=ALL-UNNAMED", "-ea", "-Djava.awt.headless=true",
                 "-Didea.home.path=" + sdk, "-Didea.system.path=" + run.resolve("system"), "-Didea.config.path=" + run.resolve("config"),

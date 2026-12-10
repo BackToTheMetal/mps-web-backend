@@ -121,7 +121,10 @@ public class MpsRuntime implements AutoCloseable {
         if (home == null || home.isBlank()) {
             throw new IllegalArgumentException("Launch with idea.home.path pointing to the pinned MPS SDK.");
         }
-        try (final var reader = Files.newBufferedReader(Path.of(home, "product-info.json"))) {
+        final Path sdk = Path.of(home);
+        final Path rootInfo = sdk.resolve("product-info.json");
+        final Path productInfo = Files.isRegularFile(rootInfo) ? rootInfo : sdk.resolve("Resources/product-info.json");
+        try (final var reader = Files.newBufferedReader(productInfo)) {
             final JsonNode product = JsonCodec.MAPPER.readTree(reader);
             final String version = product.path("version").asText();
             final String buildNumber = product.path("buildNumber").asText();

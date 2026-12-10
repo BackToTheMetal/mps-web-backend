@@ -32,7 +32,8 @@ public class LanguageUpgradesMindMapIT {
     @Test
     void executesNativeMigrationFromV1ToV2OnMindMapModelOnly(@TempDir Path tempDir) throws Exception {
         final String mpsHome = System.getenv().getOrDefault("MPS_HOME", System.getProperty("idea.home.path", ""));
-        assumeTrue(!mpsHome.isBlank() && Files.isRegularFile(Path.of(mpsHome, "product-info.json")),
+        assumeTrue(!mpsHome.isBlank() && (Files.isRegularFile(Path.of(mpsHome, "product-info.json"))
+                || Files.isRegularFile(Path.of(mpsHome, "Resources/product-info.json"))),
                 "Set MPS_HOME to JetBrains MPS 2026.1.2 to run embedded MPS migration tests.");
 
         final Path v2PluginDir = Path.of("src/test/resources/plugin/mindmap/v2/target").toAbsolutePath().normalize();
@@ -41,7 +42,9 @@ public class LanguageUpgradesMindMapIT {
                 "Compile mindmap v2 MPS project before running this test.");
 
         final Path sdk = Path.of(mpsHome).toAbsolutePath().normalize();
-        final String java = sdk.resolve(System.getProperty("os.name").startsWith("Windows") ? "jbr/bin/java.exe" : "jbr/bin/java").toString();
+        final Path macJava = sdk.resolve("jbr/Contents/Home/bin/java");
+        final Path flatJava = sdk.resolve(System.getProperty("os.name").startsWith("Windows") ? "jbr/bin/java.exe" : "jbr/bin/java");
+        final String java = (Files.isRegularFile(macJava) ? macJava : flatJava).toString();
         final String classpath = String.join(File.pathSeparator,
                 System.getProperty("java.class.path"),
                 sdk.resolve("lib") + File.separator + "*",
